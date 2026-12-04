@@ -2122,8 +2122,40 @@
                 return false;
             }
 
-            // Build clean work/rest blocks: each work block has a single shift code, followed by exact restLen days off ("")
-            function buildCleanCycleBlocks(totalDays, workLen, restLen, trailingWorkDays, trailingShift, initialShift, prevEmpAssign, startOffset) {
+            // Count consecutive work days ending right before dayNum (including trailing days of previous month)
+            function getConsecutiveWorkBefore(empIdStr, dayNum, simAssign, prevEmpAssign, prevDaysCount) {
+                let streak = 0;
+                for (let back = 1; back <= 10; back++) {
+                    const d = dayNum - back;
+                    let code = "";
+                    if (d >= 1) {
+                        code = (simAssign[empIdStr] && simAssign[empIdStr][String(d)]) || "";
+                    } else {
+                        const prevD = prevDaysCount + d;
+                        if (prevD < 1) break;
+                        code = (prevEmpAssign && prevEmpAssign[String(prevD)]) || "";
+                    }
+                    if (ACTIVE_SHIFT_CODES.includes(code)) streak++;
+                    else break;
+                }
+                return streak;
+            }
+
+            // Count consecutive work days starting right after dayNum
+            function getConsecutiveWorkAfter(empIdStr, dayNum, totalDays, simAssign) {
+                let streak = 0;
+                for (let fwd = 1; fwd <= 10; fwd++) {
+                    const d = dayNum + fwd;
+                    if (d > totalDays) break;
+                    const code = (simAssign[empIdStr] && simAssign[empIdStr][String(d)]) || "";
+                    if (ACTIVE_SHIFT_CODES.includes(code)) streak++;
+                    else break;
+                }
+                return streak;
+            }
+
+            // Build strict blocks of (workLen days) + (restLen days off = "") without ever exceeding workLen
+            function buildStrictCycleBlocks(totalDays, workLen, restLen, trailingWorkDays, trailingShift, initialShift, prevEmpAssign, startOffset) {
                 const dayToShift = {};
                 for (let d = 1; d <= totalDays; d++) dayToShift[d] = "";
 
@@ -2148,8 +2180,8 @@
                     }
                     activeShift = trailingShift ? getNextRotationShift(trailingShift) : (initialShift || "A");
                 } else if (startOffset > 0) {
-                    const cyclePeriod = workLen + restLen;
-                    const off = startOffset % cyclePeriod;
+                    const period = workLen + restLen;
+                    const off = startOffset % period;
                     if (off < workLen) {
                         for (let k = 0; k < off && dayCursor <= totalDays; k++, dayCursor++) {
                             dayToShift[dayCursor] = activeShift;
@@ -2254,6 +2286,7 @@
                     });
 
                     const simulateCycle = (wLen, rLen) => {
+                        const maxWorkCap = wLen || 5;
                         const simAssign = {};
                         state.employees.forEach(emp => {
                             const idStr = String(emp.id);
@@ -2275,12 +2308,11 @@
                             const startRot = tInfo.lastShift
                                 ? getNextRotationShift(tInfo.lastShift)
                                 : ROTATION_ORDER_ACBA[idx % 3];
-                            const initOffset = tInfo.streak > 0 ? 0 : (idx % (wLen + rLen));
-                            const dayToShift = buildCleanCycleBlocks(
-                                totalDays, wLen, rLen, tInfo.streak, tInfo.lastShift, startRot, tInfo.prevEmpAssign, initOffset
+                            const initOffset = tInfo.streak > 0 ? 0 : (idx % (maxWorkCap + (rLen || 2)));
+                            const dayToShift = buildStrictCycleBlocks(
+                                totalDays, maxWorkCap, rLen || 2, tInfo.streak, tInfo.lastShift, startRot, tInfo.prevEmpAssign, initOffset
                             );
 
-                            // Extract contiguous work segments and assign a single consistent shift per segment
                             let d = 1;
                             while (d <= totalDays) {
                                 if (!dayToShift[d]) {
@@ -2295,7 +2327,6 @@
                                     d++;
                                 }
 
-                                // Check if placing segCode at segDays[0] causes C -> A fatigue
                                 const prevCodeBeforeSeg = segDays[0] > 1
                                     ? (simAssign[empIdStr][String(segDays[0] - 1)] || "")
                                     : (tInfo.prevEmpAssign[String(prevDaysCount)] || "");
@@ -2305,7 +2336,6 @@
                                     chosenSegShift = getNextRotationShift(chosenSegShift);
                                 }
 
-                                // Ensure no separation conflict on any day of the segment; if conflict, try next shift in A->C->B->A
                                 let placed = false;
                                 for (let tries = 0; tries < 3; tries++) {
                                     const candShift = tries === 0
@@ -2337,23 +2367,16 @@
                             }
                         });
 
-                        // Evaluate coverage shortage without mutating existing work blocks
                         const dailyCounts = {};
-                        let shortageScore = 0;
                         daysList.forEach(dObj => {
                             dailyCounts[dObj.day] = { A: 0, B: 0, C: 0, D: 0 };
                             state.employees.forEach(emp => {
                                 const v = (simAssign[String(emp.id)] || {})[String(dObj.day)];
                                 if (v && dailyCounts[dObj.day][v] !== undefined) dailyCounts[dObj.day][v]++;
                             });
-                            ["A", "B", "C", "D"].forEach(sc => {
-                                if ((dailyCounts[dObj.day][sc] || 0) < minTargets[sc]) {
-                                    shortageScore += (minTargets[sc] - (dailyCounts[dObj.day][sc] || 0));
-                                }
-                            });
                         });
 
-                        // Fill ONLY truly empty (rest/unassigned) non-locked slots on days where a shift is below minimum target
+                        // Fill ONLY truly empty non-locked slots when strictly within maxWorkCap (e.g. 5 days max)
                         ["A", "B", "C", "D"].forEach(shCode => {
                             const target = minTargets[shCode] || 0;
                             if (target <= 0) return;
@@ -2364,10 +2387,16 @@
 
                                 const candidates = poolArr.filter(empIdStr => {
                                     const cur = simAssign[empIdStr][dKey];
-                                    if (cur) return false; // Never overwrite an existing shift or locked code
+                                    if (cur) return false; // Never touch existing shifts or locked codes
+                                    const tInfo = empTrailingInfo[empIdStr];
+                                    const beforeStreak = getConsecutiveWorkBefore(empIdStr, dNum, simAssign, tInfo.prevEmpAssign, prevDaysCount);
+                                    const afterStreak = getConsecutiveWorkAfter(empIdStr, dNum, totalDays, simAssign);
+                                    // Total consecutive work days if we add day dNum = beforeStreak + 1 + afterStreak
+                                    if ((beforeStreak + 1 + afterStreak) > maxWorkCap) return false;
+
                                     const prevCode = dNum > 1
                                         ? (simAssign[empIdStr][String(dNum - 1)] || "")
-                                        : (empTrailingInfo[empIdStr].prevEmpAssign[String(prevDaysCount)] || "");
+                                        : (tInfo.prevEmpAssign[String(prevDaysCount)] || "");
                                     const nextCode = dNum < totalDays
                                         ? (simAssign[empIdStr][String(dNum + 1)] || "")
                                         : "";
@@ -2384,16 +2413,16 @@
                             });
                         });
 
-                        let finalShortage = 0;
+                        let shortageScore = 0;
                         daysList.forEach(dObj => {
                             ["A", "B", "C", "D"].forEach(sc => {
                                 if ((dailyCounts[dObj.day][sc] || 0) < minTargets[sc]) {
-                                    finalShortage += (minTargets[sc] - (dailyCounts[dObj.day][sc] || 0));
+                                    shortageScore += (minTargets[sc] - (dailyCounts[dObj.day][sc] || 0));
                                 }
                             });
                         });
 
-                        return { simAssign, shortageScore: finalShortage };
+                        return { simAssign, shortageScore };
                     };
 
                     const cycleOptions = cycleMode === "auto"
@@ -2406,7 +2435,7 @@
                         const [wL, rL] = cycleOptions[i];
                         const res = simulateCycle(wL || 5, rL || 2);
                         chosenPlan = res;
-                        usedLabel = `${wL}+${rL}`;
+                        usedLabel = `${wL || 5}+${rL || 2}`;
                         if (res.shortageScore === 0) break;
                     }
 
