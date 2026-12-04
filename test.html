@@ -2231,13 +2231,19 @@
                     return;
                 }
 
+                // Shift Coverage Caps & Minimums:
+                // Shift A: min >= 1 (default 3), max = 4
+                // Shift B: min >= 1 (default 2), max = 3
+                // Shift C: min >= 1 (default 1), max = 2
+                // No shift A, B, or C may ever have 0 staff on any day
+                const SHIFT_CAPS = { A: 4, B: 3, C: 2, D: 99 };
+                const SHIFT_HARD_MINS = { A: 1, B: 1, C: 1, D: 0 };
                 const minTargets = {
-                    A: Math.max(0, Number(document.getElementById("autoGenMinA").value) || 0),
-                    B: Math.max(0, Number(document.getElementById("autoGenMinB").value) || 0),
-                    C: Math.max(1, Number(document.getElementById("autoGenMinC").value) || 1),
+                    A: Math.min(SHIFT_CAPS.A, Math.max(1, Number(document.getElementById("autoGenMinA").value) || 3)),
+                    B: Math.min(SHIFT_CAPS.B, Math.max(1, Number(document.getElementById("autoGenMinB").value) || 2)),
+                    C: Math.min(SHIFT_CAPS.C, Math.max(1, Number(document.getElementById("autoGenMinC").value) || 1)),
                     D: Math.max(0, Number(document.getElementById("autoGenMinD").value) || 0)
                 };
-                const MAX_SHIFT_C = 2;
                 const cycleMode = document.getElementById("autoGenCycleSelect").value || "5+2";
                 const clearPoolFirst = Boolean(document.getElementById("autoGenClearPoolCheckbox").checked);
 
@@ -2338,36 +2344,46 @@
                                     ? (simAssign[empIdStr][String(segDays[0] - 1)] || "")
                                     : (tInfo.prevEmpAssign[String(prevDaysCount)] || "");
 
-                                let chosenSegShift = segCode;
-                                if (chosenSegShift === "A" && prevCodeBeforeSeg === "C") {
-                                    chosenSegShift = getNextRotationShift(chosenSegShift);
-                                }
+                                // Pick candidate shift in A -> C -> B order, preferring shifts that need coverage and aren't capped
+                                const orderedCandidates = [
+                                    segCode,
+                                    getNextRotationShift(segCode),
+                                    getNextRotationShift(getNextRotationShift(segCode))
+                                ];
 
-                                let placed = false;
-                                for (let tries = 0; tries < 3; tries++) {
-                                    const candShift = tries === 0
-                                        ? chosenSegShift
-                                        : ROTATION_ORDER_ACBA[(ROTATION_ORDER_ACBA.indexOf(chosenSegShift) + tries) % 3];
+                                let chosenSegShift = null;
+                                let bestSegScore = -Infinity;
+
+                                for (let tries = 0; tries < orderedCandidates.length; tries++) {
+                                    const candShift = orderedCandidates[tries];
                                     if (candShift === "A" && prevCodeBeforeSeg === "C") continue;
-
-                                    // Enforce Shift C cap <= 2 on every day of the segment; if full, switch to B or A
-                                    const exceedsCcap = candShift === "C" && segDays.some(dayNum => countShiftOnDay(simAssign, dayNum, "C") >= MAX_SHIFT_C);
-                                    if (exceedsCcap) continue;
-
                                     const conflict = segDays.some(dayNum => hasSeparationConflict(empIdStr, dayNum, candShift, simAssign));
-                                    if (!conflict) {
-                                        segDays.forEach(dayNum => {
-                                            const dKey = String(dayNum);
-                                            const existing = simAssign[empIdStr][dKey];
-                                            if (!existing || !LOCKED_STATUS_CODES.includes(existing)) {
-                                                simAssign[empIdStr][dKey] = candShift;
-                                            }
-                                        });
-                                        placed = true;
-                                        break;
+                                    if (conflict) continue;
+
+                                    // Score this shift across segDays: strongly prefer shifts below minTargets and penalize exceeding SHIFT_CAPS
+                                    let score = tries === 0 ? 15 : 0; // slight preference for natural A->C->B order
+                                    segDays.forEach(dayNum => {
+                                        const curCnt = countShiftOnDay(simAssign, dayNum, candShift);
+                                        if (curCnt === 0) score += 100; // prevent any 0-staff shift!
+                                        else if (curCnt < minTargets[candShift]) score += 40;
+                                        else if (curCnt >= SHIFT_CAPS[candShift]) score -= 80;
+                                    });
+
+                                    if (score > bestSegScore) {
+                                        bestSegScore = score;
+                                        chosenSegShift = candShift;
                                     }
                                 }
-                                if (!placed) {
+
+                                if (chosenSegShift) {
+                                    segDays.forEach(dayNum => {
+                                        const dKey = String(dayNum);
+                                        const existing = simAssign[empIdStr][dKey];
+                                        if (!existing || !LOCKED_STATUS_CODES.includes(existing)) {
+                                            simAssign[empIdStr][dKey] = chosenSegShift;
+                                        }
+                                    });
+                                } else {
                                     segDays.forEach(dayNum => {
                                         const dKey = String(dayNum);
                                         const existing = simAssign[empIdStr][dKey];
@@ -2379,69 +2395,97 @@
                             }
                         });
 
-                        // Enforce strict rule on Shift C:
-                        // - Minimum 1 (up to minTargets.C, capped at MAX_SHIFT_C = 2)
-                        // - If 3 or more staff are on C on a day, set the 5th-day/excess auto-gen staff on C to OFF ("")
-                        daysList.forEach(dObj => {
-                            const dNum = dObj.day;
-                            const dKey = String(dNum);
-                            const cPoolStaff = poolArr.filter(idStr => simAssign[idStr][dKey] === "C");
-                            let totalC = countShiftOnDay(simAssign, dNum, "C");
+                        // Step 1: Trim excess staff on A (>4), B (>3), C (>2) by giving OFF to employees on their last (5th/4th/3rd) work day first
+                        ["A", "B", "C"].forEach(shCode => {
+                            const maxCap = SHIFT_CAPS[shCode];
+                            daysList.forEach(dObj => {
+                                const dNum = dObj.day;
+                                const dKey = String(dNum);
+                                let totalOnShift = countShiftOnDay(simAssign, dNum, shCode);
+                                if (totalOnShift <= maxCap) return;
 
-                            if (totalC >= 3) {
-                                // Prioritize setting a 5th consecutive work-day employee on C to OFF
-                                const fifthDayFirst = [...cPoolStaff].sort((a, b) => {
-                                    const sa = getConsecutiveWorkBefore(a, dNum, simAssign, empTrailingInfo[a].prevEmpAssign, prevDaysCount) + 1;
-                                    const sb = getConsecutiveWorkBefore(b, dNum, simAssign, empTrailingInfo[b].prevEmpAssign, prevDaysCount) + 1;
-                                    return (sb === 5 ? 1 : 0) - (sa === 5 ? 1 : 0);
+                                const poolOnShift = poolArr.filter(idStr => simAssign[idStr][dKey] === shCode);
+                                // Sort so employees at the end of their work streak (e.g. 5th day, or no work day after) are trimmed first
+                                const trimOrder = [...poolOnShift].sort((a, b) => {
+                                    const beforeA = getConsecutiveWorkBefore(a, dNum, simAssign, empTrailingInfo[a].prevEmpAssign, prevDaysCount) + 1;
+                                    const beforeB = getConsecutiveWorkBefore(b, dNum, simAssign, empTrailingInfo[b].prevEmpAssign, prevDaysCount) + 1;
+                                    const afterA = getConsecutiveWorkAfter(a, dNum, totalDays, simAssign);
+                                    const afterB = getConsecutiveWorkAfter(b, dNum, totalDays, simAssign);
+                                    // Prefer trimming employees whose next day is already OFF (after === 0), then highest streak
+                                    if ((afterA === 0) !== (afterB === 0)) return (afterA === 0 ? -1 : 1);
+                                    return beforeB - beforeA;
                                 });
-                                for (let i = 0; i < fifthDayFirst.length && totalC > MAX_SHIFT_C; i++) {
-                                    const victimId = fifthDayFirst[i];
+
+                                for (let i = 0; i < trimOrder.length && totalOnShift > maxCap; i++) {
+                                    const victimId = trimOrder[i];
                                     const existing = simAssign[victimId][dKey];
                                     if (existing && !LOCKED_STATUS_CODES.includes(existing)) {
                                         delete simAssign[victimId][dKey];
-                                        totalC--;
+                                        totalOnShift--;
                                     }
                                 }
-                            }
+                            });
+                        });
 
-                            const desiredC = Math.min(MAX_SHIFT_C, Math.max(1, minTargets.C || 1));
-                            if (totalC < desiredC) {
-                                const candidatesC = poolArr.filter(empIdStr => {
-                                    const cur = simAssign[empIdStr][dKey];
-                                    if (cur) return false;
+                        // Step 2: Guarantee EVERY shift A, B, C has AT LEAST 1 employee on EVERY day (no 0-coverage days!)
+                        // First check empty pool slots; if none available, safely reassign from an over-staffed shift (where count > 1)
+                        ["C", "B", "A"].forEach(shCode => {
+                            daysList.forEach(dObj => {
+                                const dNum = dObj.day;
+                                const dKey = String(dNum);
+                                if (countShiftOnDay(simAssign, dNum, shCode) >= 1) return;
+
+                                // 2a: Try empty pool employees first (respecting maxWorkCap & C->A fatigue)
+                                const emptyCandidates = poolArr.filter(empIdStr => {
+                                    if (simAssign[empIdStr][dKey]) return false;
                                     const tInfo = empTrailingInfo[empIdStr];
                                     const beforeStreak = getConsecutiveWorkBefore(empIdStr, dNum, simAssign, tInfo.prevEmpAssign, prevDaysCount);
                                     const afterStreak = getConsecutiveWorkAfter(empIdStr, dNum, totalDays, simAssign);
                                     if ((beforeStreak + 1 + afterStreak) > maxWorkCap) return false;
+                                    const prevCode = dNum > 1
+                                        ? (simAssign[empIdStr][String(dNum - 1)] || "")
+                                        : (tInfo.prevEmpAssign[String(prevDaysCount)] || "");
                                     const nextCode = dNum < totalDays ? (simAssign[empIdStr][String(dNum + 1)] || "") : "";
-                                    if (nextCode === "A") return false;
-                                    return !hasSeparationConflict(empIdStr, dNum, "C", simAssign);
+                                    if (shCode === "A" && prevCode === "C") return false;
+                                    if (shCode === "C" && nextCode === "A") return false;
+                                    return !hasSeparationConflict(empIdStr, dNum, shCode, simAssign);
                                 });
-                                for (let i = 0; i < candidatesC.length && totalC < desiredC; i++) {
-                                    simAssign[candidatesC[i]][dKey] = "C";
-                                    totalC++;
-                                }
-                            }
-                        });
 
-                        const dailyCounts = {};
-                        daysList.forEach(dObj => {
-                            dailyCounts[dObj.day] = { A: 0, B: 0, C: 0, D: 0 };
-                            state.employees.forEach(emp => {
-                                const v = (simAssign[String(emp.id)] || {})[String(dObj.day)];
-                                if (v && dailyCounts[dObj.day][v] !== undefined) dailyCounts[dObj.day][v]++;
+                                if (emptyCandidates.length > 0) {
+                                    simAssign[emptyCandidates[0]][dKey] = shCode;
+                                    return;
+                                }
+
+                                // 2b: Reassign 1 pool employee from a shift that has >= 2 staff on day dNum
+                                const donorCandidates = poolArr.filter(empIdStr => {
+                                    const cur = simAssign[empIdStr][dKey];
+                                    if (!cur || LOCKED_STATUS_CODES.includes(cur) || cur === shCode) return false;
+                                    if (countShiftOnDay(simAssign, dNum, cur) <= 1) return false; // Never leave donor shift at 0!
+                                    const tInfo = empTrailingInfo[empIdStr];
+                                    const prevCode = dNum > 1
+                                        ? (simAssign[empIdStr][String(dNum - 1)] || "")
+                                        : (tInfo.prevEmpAssign[String(prevDaysCount)] || "");
+                                    const nextCode = dNum < totalDays ? (simAssign[empIdStr][String(dNum + 1)] || "") : "";
+                                    if (shCode === "A" && prevCode === "C") return false;
+                                    if (shCode === "C" && nextCode === "A") return false;
+                                    return !hasSeparationConflict(empIdStr, dNum, shCode, simAssign);
+                                }).sort((a, b) => countShiftOnDay(simAssign, dNum, simAssign[b][dKey]) - countShiftOnDay(simAssign, dNum, simAssign[a][dKey]));
+
+                                if (donorCandidates.length > 0) {
+                                    simAssign[donorCandidates[0]][dKey] = shCode;
+                                }
                             });
                         });
 
-                        // Top up A, B, D on empty slots while respecting maxWorkCap and keeping C <= MAX_SHIFT_C
-                        ["A", "B", "D"].forEach(shCode => {
-                            const target = minTargets[shCode] || 0;
+                        // Step 3: Top up A, B, C, D toward desired minTargets (never exceeding SHIFT_CAPS or maxWorkCap)
+                        ["C", "B", "A", "D"].forEach(shCode => {
+                            const target = Math.min(SHIFT_CAPS[shCode], minTargets[shCode] || 0);
                             if (target <= 0) return;
                             daysList.forEach(dObj => {
                                 const dNum = dObj.day;
                                 const dKey = String(dNum);
-                                if ((dailyCounts[dNum][shCode] || 0) >= target) return;
+                                let curCount = countShiftOnDay(simAssign, dNum, shCode);
+                                if (curCount >= target) return;
 
                                 const candidates = poolArr.filter(empIdStr => {
                                     const cur = simAssign[empIdStr][dKey];
@@ -2454,14 +2498,15 @@
                                     const prevCode = dNum > 1
                                         ? (simAssign[empIdStr][String(dNum - 1)] || "")
                                         : (tInfo.prevEmpAssign[String(prevDaysCount)] || "");
+                                    const nextCode = dNum < totalDays ? (simAssign[empIdStr][String(dNum + 1)] || "") : "";
                                     if (shCode === "A" && prevCode === "C") return false;
+                                    if (shCode === "C" && nextCode === "A") return false;
                                     return !hasSeparationConflict(empIdStr, dNum, shCode, simAssign);
                                 });
 
-                                for (let i = 0; i < candidates.length && (dailyCounts[dNum][shCode] || 0) < target; i++) {
-                                    const chosenEmp = candidates[i];
-                                    simAssign[chosenEmp][dKey] = shCode;
-                                    dailyCounts[dNum][shCode] = (dailyCounts[dNum][shCode] || 0) + 1;
+                                for (let i = 0; i < candidates.length && curCount < target; i++) {
+                                    simAssign[candidates[i]][dKey] = shCode;
+                                    curCount++;
                                 }
                             });
                         });
@@ -2469,9 +2514,11 @@
                         let shortageScore = 0;
                         daysList.forEach(dObj => {
                             ["A", "B", "C", "D"].forEach(sc => {
-                                const effTarget = sc === "C" ? Math.min(MAX_SHIFT_C, Math.max(1, minTargets.C || 1)) : minTargets[sc];
-                                if ((dailyCounts[dObj.day][sc] || 0) < effTarget) {
-                                    shortageScore += (effTarget - (dailyCounts[dObj.day][sc] || 0));
+                                const cnt = countShiftOnDay(simAssign, dObj.day, sc);
+                                if (cnt < SHIFT_HARD_MINS[sc]) {
+                                    shortageScore += 100 * (SHIFT_HARD_MINS[sc] - cnt);
+                                } else if (cnt < minTargets[sc]) {
+                                    shortageScore += (minTargets[sc] - cnt);
                                 }
                             });
                         });
@@ -2502,7 +2549,7 @@
 
                     closeModal("autoGenModal");
                     renderPreservingScroll();
-                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (" + usedLabel + ", A→C→B→A, C:1-2)");
+                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (" + usedLabel + ", A:3-4, B:2-3, C:1-2)");
                     showToast("Auto-generated roster (" + usedLabel + ") for " + poolIds.size + " staff!", "success");
                 });
             }
