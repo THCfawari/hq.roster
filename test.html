@@ -1080,10 +1080,10 @@
                         if (keys.length > 15) {
                             const cleanup = {};
                             keys.slice(0, keys.length - 15).forEach(k => { cleanup[k] = null; });
-                            backupsRef.update(cleanup);
+                            backupsRef.update(cleanup).catch(() => {});
                         }
-                    });
-                });
+                    }).catch(() => {});
+                }).catch(err => { console.warn("Backup skipped:", err && err.message); });
             }
 
             function persistDraft(auditNote) {
@@ -2167,7 +2167,15 @@
             }
 
             function runAutoGenerateRoster() {
-                if (!canEditCurrentView() || !initialCloudLoaded) return;
+                if (!state.isAdmin) {
+                    showToast("Only supervisors can run Auto-Gen.", "error");
+                    return;
+                }
+                if (!state.viewingDraft) {
+                    showToast("Switch to Draft Mode first before running Auto-Gen.", "warning");
+                    return;
+                }
+                initialCloudLoaded = true;
                 const monthRec = ensureMonthRecord(state.currentMonthKey);
                 if (monthRec.locked) {
                     showToast("This month is locked. Unlock it first to generate.", "error");
@@ -2600,7 +2608,7 @@
                     renderPreservingScroll();
                     persistDraft("Cleared month " + formatMonthBadge(state.currentMonthKey));
                 }
-                else if (action === "open-autogen-modal" && canEditCurrentView()) openAutoGenModal();
+                else if (action === "open-autogen-modal" && state.isAdmin) { if (!state.viewingDraft) { showToast("Switch to Draft Mode first.", "warning"); return; } openAutoGenModal(); }
                 else if (action === "autogen-select-all") document.querySelectorAll(".autogen-emp-checkbox").forEach(cb => { cb.checked = true; });
                 else if (action === "autogen-none") document.querySelectorAll(".autogen-emp-checkbox").forEach(cb => { cb.checked = false; });
                 else if (action === "run-autogen-roster" && canEditCurrentView()) runAutoGenerateRoster();
@@ -2779,16 +2787,42 @@
                             renderPreservingScroll();
                         }
                         if (!state.isAdmin) recordStaffReadReceipt();
+                    }, function (err) {
+                        initialCloudLoaded = true;
+                        showToast("Firebase Read Notice (" + DB_BASE_PATH + "): " + (err && err.code ? err.code : "Check Rules"), "warning");
                     });
 
                     if (state.isAdmin) {
                         draftRef.on("value", function (snap) {
-                            draftCache = snap.val() || publishedCache;
+                            const val = snap.val();
                             initialCloudLoaded = true;
-                            if (state.viewingDraft && draftCache) {
-                                applyPayloadToState(draftCache);
-                                renderPreservingScroll();
+                            if (val) {
+                                draftCache = val;
+                                if (state.viewingDraft) {
+                                    applyPayloadToState(draftCache);
+                                    renderPreservingScroll();
+                                }
+                            } else if (publishedCache) {
+                                draftCache = publishedCache;
+                                if (state.viewingDraft) {
+                                    applyPayloadToState(draftCache);
+                                    renderPreservingScroll();
+                                }
+                            } else if (DB_BASE_PATH === "monthly_roster_occ_thc_test") {
+                                // Auto-clone initial staff/codes/months from production HQ once for testing if test node is empty
+                                dbInstance.ref("monthly_roster_occ_thc/draft").once("value").then(function (prodSnap) {
+                                    const prodData = prodSnap.val();
+                                    if (prodData) {
+                                        draftCache = prodData;
+                                        applyPayloadToState(prodData);
+                                        renderPreservingScroll();
+                                        draftRef.set(prodData).catch(() => {});
+                                    }
+                                }).catch(() => {});
                             }
+                        }, function (err) {
+                            initialCloudLoaded = true;
+                            showToast("Firebase Draft Rule Notice: Add '" + DB_BASE_PATH + "' to Firebase Rules.", "error");
                         });
                     }
                     renderAll();
