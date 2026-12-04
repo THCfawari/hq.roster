@@ -2122,7 +2122,6 @@
                 return false;
             }
 
-            // Count consecutive work days ending right before dayNum (including trailing days of previous month)
             function getConsecutiveWorkBefore(empIdStr, dayNum, simAssign, prevEmpAssign, prevDaysCount) {
                 let streak = 0;
                 for (let back = 1; back <= 10; back++) {
@@ -2141,7 +2140,6 @@
                 return streak;
             }
 
-            // Count consecutive work days starting right after dayNum
             function getConsecutiveWorkAfter(empIdStr, dayNum, totalDays, simAssign) {
                 let streak = 0;
                 for (let fwd = 1; fwd <= 10; fwd++) {
@@ -2154,7 +2152,6 @@
                 return streak;
             }
 
-            // Build strict blocks of (workLen days) + (restLen days off = "") without ever exceeding workLen
             function buildStrictCycleBlocks(totalDays, workLen, restLen, trailingWorkDays, trailingShift, initialShift, prevEmpAssign, startOffset) {
                 const dayToShift = {};
                 for (let d = 1; d <= totalDays; d++) dayToShift[d] = "";
@@ -2237,9 +2234,10 @@
                 const minTargets = {
                     A: Math.max(0, Number(document.getElementById("autoGenMinA").value) || 0),
                     B: Math.max(0, Number(document.getElementById("autoGenMinB").value) || 0),
-                    C: Math.max(0, Number(document.getElementById("autoGenMinC").value) || 0),
+                    C: Math.max(1, Number(document.getElementById("autoGenMinC").value) || 1),
                     D: Math.max(0, Number(document.getElementById("autoGenMinD").value) || 0)
                 };
+                const MAX_SHIFT_C = 2;
                 const cycleMode = document.getElementById("autoGenCycleSelect").value || "5+2";
                 const clearPoolFirst = Boolean(document.getElementById("autoGenClearPoolCheckbox").checked);
 
@@ -2284,6 +2282,15 @@
                         }
                         empTrailingInfo[empIdStr] = { streak, lastShift, prevEmpAssign };
                     });
+
+                    const countShiftOnDay = (simAssign, dayNum, shCode) => {
+                        let cnt = 0;
+                        state.employees.forEach(emp => {
+                            const v = (simAssign[String(emp.id)] || {})[String(dayNum)];
+                            if (v === shCode) cnt++;
+                        });
+                        return cnt;
+                    };
 
                     const simulateCycle = (wLen, rLen) => {
                         const maxWorkCap = wLen || 5;
@@ -2342,6 +2349,11 @@
                                         ? chosenSegShift
                                         : ROTATION_ORDER_ACBA[(ROTATION_ORDER_ACBA.indexOf(chosenSegShift) + tries) % 3];
                                     if (candShift === "A" && prevCodeBeforeSeg === "C") continue;
+
+                                    // Enforce Shift C cap <= 2 on every day of the segment; if full, switch to B or A
+                                    const exceedsCcap = candShift === "C" && segDays.some(dayNum => countShiftOnDay(simAssign, dayNum, "C") >= MAX_SHIFT_C);
+                                    if (exceedsCcap) continue;
+
                                     const conflict = segDays.some(dayNum => hasSeparationConflict(empIdStr, dayNum, candShift, simAssign));
                                     if (!conflict) {
                                         segDays.forEach(dayNum => {
@@ -2367,6 +2379,52 @@
                             }
                         });
 
+                        // Enforce strict rule on Shift C:
+                        // - Minimum 1 (up to minTargets.C, capped at MAX_SHIFT_C = 2)
+                        // - If 3 or more staff are on C on a day, set the 5th-day/excess auto-gen staff on C to OFF ("")
+                        daysList.forEach(dObj => {
+                            const dNum = dObj.day;
+                            const dKey = String(dNum);
+                            const cPoolStaff = poolArr.filter(idStr => simAssign[idStr][dKey] === "C");
+                            let totalC = countShiftOnDay(simAssign, dNum, "C");
+
+                            if (totalC >= 3) {
+                                // Prioritize setting a 5th consecutive work-day employee on C to OFF
+                                const fifthDayFirst = [...cPoolStaff].sort((a, b) => {
+                                    const sa = getConsecutiveWorkBefore(a, dNum, simAssign, empTrailingInfo[a].prevEmpAssign, prevDaysCount) + 1;
+                                    const sb = getConsecutiveWorkBefore(b, dNum, simAssign, empTrailingInfo[b].prevEmpAssign, prevDaysCount) + 1;
+                                    return (sb === 5 ? 1 : 0) - (sa === 5 ? 1 : 0);
+                                });
+                                for (let i = 0; i < fifthDayFirst.length && totalC > MAX_SHIFT_C; i++) {
+                                    const victimId = fifthDayFirst[i];
+                                    const existing = simAssign[victimId][dKey];
+                                    if (existing && !LOCKED_STATUS_CODES.includes(existing)) {
+                                        delete simAssign[victimId][dKey];
+                                        totalC--;
+                                    }
+                                }
+                            }
+
+                            const desiredC = Math.min(MAX_SHIFT_C, Math.max(1, minTargets.C || 1));
+                            if (totalC < desiredC) {
+                                const candidatesC = poolArr.filter(empIdStr => {
+                                    const cur = simAssign[empIdStr][dKey];
+                                    if (cur) return false;
+                                    const tInfo = empTrailingInfo[empIdStr];
+                                    const beforeStreak = getConsecutiveWorkBefore(empIdStr, dNum, simAssign, tInfo.prevEmpAssign, prevDaysCount);
+                                    const afterStreak = getConsecutiveWorkAfter(empIdStr, dNum, totalDays, simAssign);
+                                    if ((beforeStreak + 1 + afterStreak) > maxWorkCap) return false;
+                                    const nextCode = dNum < totalDays ? (simAssign[empIdStr][String(dNum + 1)] || "") : "";
+                                    if (nextCode === "A") return false;
+                                    return !hasSeparationConflict(empIdStr, dNum, "C", simAssign);
+                                });
+                                for (let i = 0; i < candidatesC.length && totalC < desiredC; i++) {
+                                    simAssign[candidatesC[i]][dKey] = "C";
+                                    totalC++;
+                                }
+                            }
+                        });
+
                         const dailyCounts = {};
                         daysList.forEach(dObj => {
                             dailyCounts[dObj.day] = { A: 0, B: 0, C: 0, D: 0 };
@@ -2376,8 +2434,8 @@
                             });
                         });
 
-                        // Fill ONLY truly empty non-locked slots when strictly within maxWorkCap (e.g. 5 days max)
-                        ["A", "B", "C", "D"].forEach(shCode => {
+                        // Top up A, B, D on empty slots while respecting maxWorkCap and keeping C <= MAX_SHIFT_C
+                        ["A", "B", "D"].forEach(shCode => {
                             const target = minTargets[shCode] || 0;
                             if (target <= 0) return;
                             daysList.forEach(dObj => {
@@ -2387,21 +2445,16 @@
 
                                 const candidates = poolArr.filter(empIdStr => {
                                     const cur = simAssign[empIdStr][dKey];
-                                    if (cur) return false; // Never touch existing shifts or locked codes
+                                    if (cur) return false;
                                     const tInfo = empTrailingInfo[empIdStr];
                                     const beforeStreak = getConsecutiveWorkBefore(empIdStr, dNum, simAssign, tInfo.prevEmpAssign, prevDaysCount);
                                     const afterStreak = getConsecutiveWorkAfter(empIdStr, dNum, totalDays, simAssign);
-                                    // Total consecutive work days if we add day dNum = beforeStreak + 1 + afterStreak
                                     if ((beforeStreak + 1 + afterStreak) > maxWorkCap) return false;
 
                                     const prevCode = dNum > 1
                                         ? (simAssign[empIdStr][String(dNum - 1)] || "")
                                         : (tInfo.prevEmpAssign[String(prevDaysCount)] || "");
-                                    const nextCode = dNum < totalDays
-                                        ? (simAssign[empIdStr][String(dNum + 1)] || "")
-                                        : "";
                                     if (shCode === "A" && prevCode === "C") return false;
-                                    if (shCode === "C" && nextCode === "A") return false;
                                     return !hasSeparationConflict(empIdStr, dNum, shCode, simAssign);
                                 });
 
@@ -2416,8 +2469,9 @@
                         let shortageScore = 0;
                         daysList.forEach(dObj => {
                             ["A", "B", "C", "D"].forEach(sc => {
-                                if ((dailyCounts[dObj.day][sc] || 0) < minTargets[sc]) {
-                                    shortageScore += (minTargets[sc] - (dailyCounts[dObj.day][sc] || 0));
+                                const effTarget = sc === "C" ? Math.min(MAX_SHIFT_C, Math.max(1, minTargets.C || 1)) : minTargets[sc];
+                                if ((dailyCounts[dObj.day][sc] || 0) < effTarget) {
+                                    shortageScore += (effTarget - (dailyCounts[dObj.day][sc] || 0));
                                 }
                             });
                         });
@@ -2448,7 +2502,7 @@
 
                     closeModal("autoGenModal");
                     renderPreservingScroll();
-                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (" + usedLabel + ", A→C→B→A)");
+                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (" + usedLabel + ", A→C→B→A, C:1-2)");
                     showToast("Auto-generated roster (" + usedLabel + ") for " + poolIds.size + " staff!", "success");
                 });
             }
