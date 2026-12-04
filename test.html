@@ -2108,28 +2108,7 @@
                 return idx === -1 ? "A" : ROTATION_ORDER_ACBA[(idx + 1) % ROTATION_ORDER_ACBA.length];
             }
 
-            function buildBlocksForCycle(totalDays, workLen, restLen, startOffset) {
-                const blocks = [];
-                let cursor = 1 + (startOffset % (workLen + restLen));
-                if (startOffset > 0 && cursor > 1) {
-                    const initialWorkEnd = Math.min(totalDays, cursor - restLen - 1);
-                    if (initialWorkEnd >= 1) {
-                        const initDays = [];
-                        for (let d = 1; d <= initialWorkEnd; d++) initDays.push(d);
-                        blocks.push({ start: 1, end: initialWorkEnd, days: initDays });
-                    }
-                }
-                while (cursor <= totalDays) {
-                    const endWork = Math.min(totalDays, cursor + workLen - 1);
-                    const wDays = [];
-                    for (let d = cursor; d <= endWork; d++) wDays.push(d);
-                    blocks.push({ start: cursor, end: endWork, days: wDays });
-                    cursor = endWork + 1 + restLen;
-                }
-                return blocks;
-            }
-
-            function hasSeparationConflict(empId, dayNum, shiftCode, monthRec) {
+            function hasSeparationConflict(empId, dayNum, shiftCode, assignmentsMap) {
                 const rules = state.separationRules || [];
                 for (let i = 0; i < rules.length; i++) {
                     const r = rules[i];
@@ -2137,10 +2116,54 @@
                     if (String(r.emp1) === String(empId)) otherId = String(r.emp2);
                     else if (String(r.emp2) === String(empId)) otherId = String(r.emp1);
                     if (!otherId) continue;
-                    const otherAssign = monthRec.assignments[otherId] || {};
-                    if (otherAssign[String(dayNum)] === shiftCode) return true;
+                    const otherRow = assignmentsMap[otherId] || {};
+                    if (otherRow[String(dayNum)] === shiftCode) return true;
                 }
                 return false;
+            }
+
+            // Build strict blocks of (workLen days) followed by (restLen days off = empty string)
+            // honoring trailing work days at the end of the previous month so consecutive work days never exceed workLen
+            function buildStrictCycleSchedule(totalDays, workLen, restLen, trailingWorkDays, trailingShift, initialShift, prevEmpAssign) {
+                const schedule = {}; // dayNum -> shiftCode or "" (rest)
+                for (let d = 1; d <= totalDays; d++) schedule[d] = "";
+
+                // If previous month ended with an active shift and trailingWorkDays > 0, check if it was still working or resting
+                let activeShift = initialShift || "A";
+                let dayCursor = 1;
+
+                if (trailingWorkDays > 0 && trailingWorkDays < workLen && trailingShift && ROTATION_ORDER_ACBA.includes(trailingShift)) {
+                    const remWork = workLen - trailingWorkDays;
+                    activeShift = trailingShift;
+                    for (let k = 0; k < remWork && dayCursor <= totalDays; k++, dayCursor++) {
+                        schedule[dayCursor] = activeShift;
+                    }
+                    // Then restLen days off
+                    for (let r = 0; r < restLen && dayCursor <= totalDays; r++, dayCursor++) {
+                        schedule[dayCursor] = "";
+                    }
+                    activeShift = getNextRotationShift(activeShift);
+                } else if (trailingWorkDays >= workLen) {
+                    // Previous month ended with full work block; rest at start of month if needed
+                    const alreadyRested = (prevEmpAssign && !prevEmpAssign[String(Object.keys(prevEmpAssign).length)]) ? 1 : 0;
+                    const remRest = Math.max(0, restLen - alreadyRested);
+                    for (let r = 0; r < remRest && dayCursor <= totalDays; r++, dayCursor++) {
+                        schedule[dayCursor] = "";
+                    }
+                    activeShift = trailingShift ? getNextRotationShift(trailingShift) : (initialShift || "A");
+                }
+
+                while (dayCursor <= totalDays) {
+                    for (let w = 0; w < workLen && dayCursor <= totalDays; w++, dayCursor++) {
+                        schedule[dayCursor] = activeShift;
+                    }
+                    for (let r = 0; r < restLen && dayCursor <= totalDays; r++, dayCursor++) {
+                        schedule[dayCursor] = "";
+                    }
+                    activeShift = getNextRotationShift(activeShift);
+                }
+
+                return schedule;
             }
 
             function runAutoGenerateRoster() {
@@ -2172,167 +2195,216 @@
                     const daysList = getDaysInMonthKey(state.currentMonthKey);
                     const totalDays = daysList.length;
 
-                    poolIds.forEach(empIdStr => {
-                        if (!monthRec.assignments[empIdStr]) monthRec.assignments[empIdStr] = {};
-                        if (clearPoolFirst) {
-                            daysList.forEach(dObj => {
-                                const dKey = String(dObj.day);
-                                const cur = monthRec.assignments[empIdStr][dKey];
-                                if (cur && !LOCKED_STATUS_CODES.includes(cur)) {
-                                    delete monthRec.assignments[empIdStr][dKey];
-                                    delete monthRec.overrides[empIdStr + "_" + dKey];
-                                }
-                            });
-                        }
-                    });
-
                     const { year, monthIndex } = parseMonthKey(state.currentMonthKey);
                     const prevDate = new Date(year, monthIndex - 1, 1);
                     const prevKey = prevDate.getFullYear() + "-" + String(prevDate.getMonth() + 1).padStart(2, "0");
                     const prevDaysCount = new Date(year, monthIndex, 0).getDate();
                     const prevRec = state.months[prevKey] || { assignments: {} };
 
-                    const empLastShift = {};
-                    const empShiftTotals = {};
+                    // Inspect trailing consecutive work streak at the end of previous month for each pool employee
+                    const empTrailingInfo = {};
                     poolIds.forEach(empIdStr => {
-                        empShiftTotals[empIdStr] = { A: 0, B: 0, C: 0, D: 0 };
                         const prevEmpAssign = (prevRec.assignments && prevRec.assignments[empIdStr]) || {};
-                        let lastFound = null;
+                        let streak = 0;
+                        let lastShift = null;
                         for (let back = 0; back < 10; back++) {
-                            const checkD = prevDaysCount - back;
-                            if (checkD < 1) break;
-                            const c = prevEmpAssign[String(checkD)];
-                            if (ROTATION_ORDER_ACBA.includes(c)) {
-                                lastFound = c;
+                            const dNum = prevDaysCount - back;
+                            if (dNum < 1) break;
+                            const code = prevEmpAssign[String(dNum)];
+                            if (ACTIVE_SHIFT_CODES.includes(code)) {
+                                if (back === 0) lastShift = code;
+                                if (code === lastShift) streak++;
+                                else break;
+                            } else {
                                 break;
                             }
                         }
-                        empLastShift[empIdStr] = lastFound;
+                        if (!lastShift) {
+                            for (let back = 1; back <= 7; back++) {
+                                const dNum = prevDaysCount - back;
+                                if (dNum < 1) break;
+                                const code = prevEmpAssign[String(dNum)];
+                                if (ROTATION_ORDER_ACBA.includes(code)) {
+                                    lastShift = code;
+                                    break;
+                                }
+                            }
+                        }
+                        empTrailingInfo[empIdStr] = { streak, lastShift, prevEmpAssign };
                     });
 
-                    const countDailyShifts = () => {
-                        const counts = {};
-                        daysList.forEach(dObj => { counts[dObj.day] = { A: 0, B: 0, C: 0, D: 0 }; });
+                    const simulateCycle = (wLen, rLen) => {
+                        const simAssign = {};
                         state.employees.forEach(emp => {
-                            const row = monthRec.assignments[String(emp.id)] || {};
-                            daysList.forEach(dObj => {
-                                const val = row[String(dObj.day)];
-                                if (val && counts[dObj.day][val] !== undefined) counts[dObj.day][val]++;
-                            });
-                        });
-                        return counts;
-                    };
-
-                    const evaluateCycleShortage = (wLen, rLen) => {
-                        const tempAssign = {};
-                        const tempTotals = {};
-                        poolIds.forEach(id => {
-                            tempAssign[id] = { ...(monthRec.assignments[id] || {}) };
-                            tempTotals[id] = { A: 0, B: 0, C: 0, D: 0 };
+                            const idStr = String(emp.id);
+                            simAssign[idStr] = { ...(monthRec.assignments[idStr] || {}) };
+                            if (poolIds.has(idStr) && clearPoolFirst) {
+                                daysList.forEach(dObj => {
+                                    const dKey = String(dObj.day);
+                                    const cur = simAssign[idStr][dKey];
+                                    if (cur && !LOCKED_STATUS_CODES.includes(cur)) {
+                                        delete simAssign[idStr][dKey];
+                                    }
+                                });
+                            }
                         });
 
                         const poolArr = Array.from(poolIds);
+                        const empShiftTotals = {};
+
                         poolArr.forEach((empIdStr, idx) => {
-                            const stagger = idx % (wLen + rLen);
-                            const blocks = buildBlocksForCycle(totalDays, wLen, rLen, stagger);
-                            let currentRot = empLastShift[empIdStr]
-                                ? getNextRotationShift(empLastShift[empIdStr])
+                            empShiftTotals[empIdStr] = { A: 0, B: 0, C: 0, D: 0 };
+                            const tInfo = empTrailingInfo[empIdStr];
+                            const startRot = tInfo.lastShift
+                                ? getNextRotationShift(tInfo.lastShift)
                                 : ROTATION_ORDER_ACBA[idx % 3];
 
-                            blocks.forEach(blk => {
-                                let chosenShift = currentRot;
-                                let minUsed = Infinity;
-                                for (let step = 0; step < 3; step++) {
-                                    const cand = ROTATION_ORDER_ACBA[(ROTATION_ORDER_ACBA.indexOf(currentRot) + step) % 3];
-                                    const usedCount = tempTotals[empIdStr][cand] || 0;
-                                    if (usedCount < minUsed) {
-                                        minUsed = usedCount;
-                                        chosenShift = cand;
-                                    }
+                            // Stagger start phase across employees when there is no previous month streak
+                            const initOffset = tInfo.streak > 0 ? 0 : (idx % (wLen + rLen));
+                            let baseSched = buildStrictCycleSchedule(
+                                totalDays, wLen, rLen, tInfo.streak, tInfo.lastShift, startRot, tInfo.prevEmpAssign
+                            );
+
+                            if (initOffset > 0) {
+                                // Shift schedule forward by initOffset days and wrap cleanly with rest days
+                                const shifted = {};
+                                for (let d = 1; d <= totalDays; d++) shifted[d] = "";
+                                const rotSeq = ["A", "C", "B"];
+                                let rotIdx = ROTATION_ORDER_ACBA.indexOf(startRot);
+                                if (rotIdx < 0) rotIdx = 0;
+
+                                // Put a partial block at start if initOffset < workLen, or rest block if >= workLen
+                                let curD = 1;
+                                if (initOffset < wLen) {
+                                    const shCode = rotSeq[rotIdx % 3];
+                                    for (let k = 0; k < initOffset && curD <= totalDays; k++, curD++) shifted[curD] = shCode;
+                                    for (let r = 0; r < rLen && curD <= totalDays; r++, curD++) shifted[curD] = "";
+                                    rotIdx++;
+                                } else {
+                                    const restCount = Math.min(rLen, initOffset - wLen);
+                                    for (let r = 0; r < restCount && curD <= totalDays; r++, curD++) shifted[curD] = "";
                                 }
-                                blk.days.forEach(dNum => {
-                                    const dKey = String(dNum);
-                                    const existing = tempAssign[empIdStr][dKey];
-                                    if (existing && LOCKED_STATUS_CODES.includes(existing)) return;
-                                    tempAssign[empIdStr][dKey] = chosenShift;
-                                    tempTotals[empIdStr][chosenShift] = (tempTotals[empIdStr][chosenShift] || 0) + 1;
+                                while (curD <= totalDays) {
+                                    const shCode = rotSeq[rotIdx % 3];
+                                    for (let w = 0; w < wLen && curD <= totalDays; w++, curD++) shifted[curD] = shCode;
+                                    for (let r = 0; r < rLen && curD <= totalDays; r++, curD++) shifted[curD] = "";
+                                    rotIdx++;
+                                }
+                                baseSched = shifted;
+                            }
+
+                            daysList.forEach(dObj => {
+                                const dNum = dObj.day;
+                                const dKey = String(dNum);
+                                const existing = simAssign[empIdStr][dKey];
+                                if (existing && LOCKED_STATUS_CODES.includes(existing)) return;
+                                const desired = baseSched[dNum] || "";
+                                if (!desired) {
+                                    delete simAssign[empIdStr][dKey];
+                                    return;
+                                }
+                                // Prevent C -> A immediate back-to-back fatigue
+                                const prevCode = dNum > 1
+                                    ? (simAssign[empIdStr][String(dNum - 1)] || "")
+                                    : (tInfo.prevEmpAssign[String(prevDaysCount)] || "");
+                                const safeShift = (desired === "A" && prevCode === "C") ? "B" : desired;
+
+                                if (!hasSeparationConflict(empIdStr, dNum, safeShift, simAssign)) {
+                                    simAssign[empIdStr][dKey] = safeShift;
+                                    empShiftTotals[empIdStr][safeShift] = (empShiftTotals[empIdStr][safeShift] || 0) + 1;
+                                } else {
+                                    delete simAssign[empIdStr][dKey];
+                                }
+                            });
+                        });
+
+                        // Top up under-target shifts ONLY on days where employee is NOT in a rest block (or has an empty non-locked slot)
+                        const dailyCounts = {};
+                        daysList.forEach(dObj => {
+                            dailyCounts[dObj.day] = { A: 0, B: 0, C: 0, D: 0 };
+                            state.employees.forEach(emp => {
+                                const v = (simAssign[String(emp.id)] || {})[String(dObj.day)];
+                                if (v && dailyCounts[dObj.day][v] !== undefined) dailyCounts[dObj.day][v]++;
+                            });
+                        });
+
+                        ["A", "B", "C", "D"].forEach(shCode => {
+                            const target = minTargets[shCode] || 0;
+                            if (target <= 0) return;
+                            daysList.forEach(dObj => {
+                                const dNum = dObj.day;
+                                const dKey = String(dNum);
+                                if ((dailyCounts[dNum][shCode] || 0) >= target) return;
+
+                                const candidates = poolArr.filter(empIdStr => {
+                                    const cur = simAssign[empIdStr][dKey];
+                                    if (cur && LOCKED_STATUS_CODES.includes(cur)) return false;
+                                    if (cur === shCode) return false;
+                                    // Avoid assigning shift on an intentional rest day unless severe shortage
+                                    const prevCode = dNum > 1
+                                        ? (simAssign[empIdStr][String(dNum - 1)] || "")
+                                        : (empTrailingInfo[empIdStr].prevEmpAssign[String(prevDaysCount)] || "");
+                                    if (shCode === "A" && prevCode === "C") return false;
+                                    return !hasSeparationConflict(empIdStr, dNum, shCode, simAssign);
+                                }).sort((a, b) => {
+                                    // Prefer employees already working another shift over resting ones
+                                    const aHas = simAssign[a][dKey] ? 0 : 1;
+                                    const bHas = simAssign[b][dKey] ? 0 : 1;
+                                    if (aHas !== bHas) return aHas - bHas;
+                                    return (empShiftTotals[a][shCode] || 0) - (empShiftTotals[b][shCode] || 0);
                                 });
-                                currentRot = getNextRotationShift(chosenShift);
+
+                                for (let i = 0; i < candidates.length && (dailyCounts[dNum][shCode] || 0) < target; i++) {
+                                    const chosenEmp = candidates[i];
+                                    const oldVal = simAssign[chosenEmp][dKey];
+                                    if (oldVal && dailyCounts[dNum][oldVal] !== undefined) {
+                                        dailyCounts[dNum][oldVal] = Math.max(0, dailyCounts[dNum][oldVal] - 1);
+                                        empShiftTotals[chosenEmp][oldVal] = Math.max(0, (empShiftTotals[chosenEmp][oldVal] || 1) - 1);
+                                    }
+                                    simAssign[chosenEmp][dKey] = shCode;
+                                    dailyCounts[dNum][shCode] = (dailyCounts[dNum][shCode] || 0) + 1;
+                                    empShiftTotals[chosenEmp][shCode] = (empShiftTotals[chosenEmp][shCode] || 0) + 1;
+                                }
                             });
                         });
 
                         let shortageScore = 0;
                         daysList.forEach(dObj => {
-                            const dKey = String(dObj.day);
-                            const dayCounts = { A: 0, B: 0, C: 0, D: 0 };
-                            state.employees.forEach(emp => {
-                                const idStr = String(emp.id);
-                                const val = poolIds.has(idStr) ? tempAssign[idStr][dKey] : ((monthRec.assignments[idStr] || {})[dKey]);
-                                if (val && dayCounts[val] !== undefined) dayCounts[val]++;
-                            });
                             ["A", "B", "C", "D"].forEach(sc => {
-                                if (dayCounts[sc] < minTargets[sc]) shortageScore += (minTargets[sc] - dayCounts[sc]);
+                                if ((dailyCounts[dObj.day][sc] || 0) < minTargets[sc]) {
+                                    shortageScore += (minTargets[sc] - (dailyCounts[dObj.day][sc] || 0));
+                                }
                             });
                         });
-                        return { tempAssign, tempTotals, shortageScore };
+
+                        return { simAssign, shortageScore };
                     };
 
                     const cycleOptions = cycleMode === "auto"
                         ? [[5, 2], [4, 2], [3, 2]]
                         : [cycleMode.split("+").map(Number)];
 
-                    let bestPlan = null;
-                    let usedCycleLabel = cycleMode;
+                    let chosenPlan = null;
+                    let usedLabel = cycleMode;
                     for (let i = 0; i < cycleOptions.length; i++) {
                         const [wL, rL] = cycleOptions[i];
-                        const plan = evaluateCycleShortage(wL || 5, rL || 2);
-                        bestPlan = plan;
-                        usedCycleLabel = `${wL}+${rL}`;
-                        if (plan.shortageScore === 0) break;
+                        const res = simulateCycle(wL || 5, rL || 2);
+                        chosenPlan = res;
+                        usedLabel = `${wL}+${rL}`;
+                        if (res.shortageScore === 0) break;
                     }
 
                     poolIds.forEach(empIdStr => {
-                        monthRec.assignments[empIdStr] = bestPlan.tempAssign[empIdStr];
-                        empShiftTotals[empIdStr] = bestPlan.tempTotals[empIdStr];
-                    });
-
-                    // Top up any remaining under-target shift slots while respecting C -> A rest & separation rules
-                    const dailyCounts = countDailyShifts();
-                    ["A", "B", "C", "D"].forEach(shCode => {
-                        const target = minTargets[shCode] || 0;
-                        if (target <= 0) return;
+                        monthRec.assignments[empIdStr] = chosenPlan.simAssign[empIdStr];
                         daysList.forEach(dObj => {
-                            const dNum = dObj.day;
-                            const dKey = String(dNum);
-                            if ((dailyCounts[dNum][shCode] || 0) >= target) return;
-
-                            const candidates = Array.from(poolIds).filter(empIdStr => {
-                                const cur = monthRec.assignments[empIdStr][dKey];
-                                if (cur && LOCKED_STATUS_CODES.includes(cur)) return false;
-                                if (cur === shCode) return false;
-                                const prevDayVal = dNum > 1 ? monthRec.assignments[empIdStr][String(dNum - 1)] : null;
-                                if (shCode === "A" && prevDayVal === "C") return false;
-                                return !hasSeparationConflict(empIdStr, dNum, shCode, monthRec);
-                            }).sort((a, b) => (empShiftTotals[a][shCode] || 0) - (empShiftTotals[b][shCode] || 0));
-
-                            for (let i = 0; i < candidates.length && (dailyCounts[dNum][shCode] || 0) < target; i++) {
-                                const chosenEmp = candidates[i];
-                                const oldVal = monthRec.assignments[chosenEmp][dKey];
-                                if (oldVal && dailyCounts[dNum][oldVal] !== undefined) {
-                                    dailyCounts[dNum][oldVal] = Math.max(0, dailyCounts[dNum][oldVal] - 1);
-                                    empShiftTotals[chosenEmp][oldVal] = Math.max(0, (empShiftTotals[chosenEmp][oldVal] || 1) - 1);
-                                }
-                                monthRec.assignments[chosenEmp][dKey] = shCode;
-                                dailyCounts[dNum][shCode] = (dailyCounts[dNum][shCode] || 0) + 1;
-                                empShiftTotals[chosenEmp][shCode] = (empShiftTotals[chosenEmp][shCode] || 0) + 1;
-                            }
+                            delete monthRec.overrides[empIdStr + "_" + dObj.day];
                         });
                     });
 
                     closeModal("autoGenModal");
                     renderPreservingScroll();
-                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (" + usedCycleLabel + ", A→C→B→A)");
-                    showToast("Auto-generated roster (" + usedCycleLabel + ") for " + poolIds.size + " staff!", "success");
+                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (" + usedLabel + ", A→C→B→A)");
+                    showToast("Auto-generated roster (" + usedLabel + ") for " + poolIds.size + " staff!", "success");
                 });
             }
 
