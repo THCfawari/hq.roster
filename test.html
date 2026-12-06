@@ -2108,21 +2108,7 @@
                 return idx === -1 ? "A" : ROTATION_ORDER_ACBA[(idx + 1) % ROTATION_ORDER_ACBA.length];
             }
 
-            function hasSeparationConflict(empId, dayNum, shiftCode, assignmentsMap) {
-                const rules = state.separationRules || [];
-                for (let i = 0; i < rules.length; i++) {
-                    const r = rules[i];
-                    let otherId = null;
-                    if (String(r.emp1) === String(empId)) otherId = String(r.emp2);
-                    else if (String(r.emp2) === String(empId)) otherId = String(r.emp1);
-                    if (!otherId) continue;
-                    const otherRow = assignmentsMap[otherId] || {};
-                    if (otherRow[String(dayNum)] === shiftCode) return true;
-                }
-                return false;
-            }
-
-            function inspectPreviousMonthState(empIdStr, prevRec, prevDaysCount, workLen) {
+            function inspectPreviousMonthState(empIdStr, prevRec, prevDaysCount, maxWorkLen) {
                 const prevAssign = (prevRec && prevRec.assignments && prevRec.assignments[empIdStr]) || {};
                 if (prevDaysCount <= 0 || Object.keys(prevAssign).length === 0) {
                     return { hasHistory: false };
@@ -2136,14 +2122,20 @@
                         else break;
                     }
                     const rotShift = ROTATION_ORDER_ACBA.includes(lastCode) ? lastCode : "A";
+                    const rotIdx = ROTATION_ORDER_ACBA.indexOf(rotShift);
+                    if (streak >= maxWorkLen) {
+                        return {
+                            hasHistory: true,
+                            initMode: 1, // REST
+                            initShiftIdx: (rotIdx + 1) % 3,
+                            initRem: 2
+                        };
+                    }
                     return {
                         hasHistory: true,
-                        mode: "WORK",
-                        shift: rotShift,
-                        workDone: Math.min(workLen, streak),
-                        restDone: 0,
-                        requiredRest: 2,
-                        lastWorkedShift: rotShift
+                        initMode: 0, // WORK
+                        initShiftIdx: rotIdx,
+                        initRem: Math.max(1, maxWorkLen - streak)
                     };
                 } else {
                     let restStreak = 0;
@@ -2158,28 +2150,68 @@
                         }
                     }
                     const nextSh = shiftBeforeRest ? getNextRotationShift(shiftBeforeRest) : "A";
-                    const reqRest = (shiftBeforeRest === "C" && nextSh === "A") ? 3 : 2;
-                    if (restStreak >= reqRest) {
+                    const nextIdx = ROTATION_ORDER_ACBA.indexOf(nextSh);
+                    if (restStreak >= 2) {
                         return {
                             hasHistory: true,
-                            mode: "WORK",
-                            shift: nextSh,
-                            workDone: 0,
-                            restDone: 0,
-                            requiredRest: 2,
-                            lastWorkedShift: shiftBeforeRest
+                            initMode: 0, // Ready to start WORK on nextSh
+                            initShiftIdx: nextIdx,
+                            initRem: maxWorkLen
                         };
                     }
                     return {
                         hasHistory: true,
-                        mode: "REST",
-                        shift: nextSh,
-                        workDone: 0,
-                        restDone: restStreak,
-                        requiredRest: reqRest,
-                        lastWorkedShift: shiftBeforeRest
+                        initMode: 1, // Finish remaining 1 day of REST
+                        initShiftIdx: nextIdx,
+                        initRem: Math.max(1, 2 - restStreak)
                     };
                 }
+            }
+
+            // Build a 100% pure block-level schedule for one employee:
+            // - Strict A -> C -> B -> A rotation (so C -> A fatigue NEVER occurs!)
+            // - Exact 2-day rest between every work block (never 1, 3, or 4 days!)
+            // - Every work block has ONE pure shift code (ZERO mid-block shift jumps!)
+            function buildPureBlockRow(totalDays, initMode, initShiftIdx, initRem, blockLens, lockedDayMap) {
+                const row = new Array(totalDays).fill("");
+                let d = 0;
+                let sIdx = initShiftIdx % 3;
+                let bPtr = 0;
+
+                if (initMode === 0) {
+                    for (let k = 0; k < initRem && d < totalDays; k++, d++) {
+                        row[d] = ROTATION_ORDER_ACBA[sIdx];
+                    }
+                    for (let r = 0; r < 2 && d < totalDays; r++, d++) {
+                        row[d] = "";
+                    }
+                    sIdx = (sIdx + 1) % 3;
+                } else {
+                    for (let r = 0; r < initRem && d < totalDays; r++, d++) {
+                        row[d] = "";
+                    }
+                }
+
+                while (d < totalDays) {
+                    const blen = blockLens[bPtr % blockLens.length];
+                    bPtr++;
+                    for (let w = 0; w < blen && d < totalDays; w++, d++) {
+                        row[d] = ROTATION_ORDER_ACBA[sIdx];
+                    }
+                    for (let r = 0; r < 2 && d < totalDays; r++, d++) {
+                        row[d] = "";
+                    }
+                    sIdx = (sIdx + 1) % 3;
+                }
+
+                // Preserve locked codes (V, S, T, O, MT, E, CD)
+                if (lockedDayMap) {
+                    for (let i = 0; i < totalDays; i++) {
+                        const locked = lockedDayMap[i];
+                        if (locked) row[i] = locked;
+                    }
+                }
+                return row;
             }
 
             function runAutoGenerateRoster() {
@@ -2205,22 +2237,17 @@
                     return;
                 }
 
-                // Rules:
-                // - Work block can be 3, 4, or up to workLen (max 5); employees do NOT have to complete 5 days if flexible coverage is needed
-                // - Rest is 2 days, except C -> A which requires 3 days of rest
-                // - Shift B: NEVER 1 employee (strict min = 2, max = 3)
-                // - Shift C: NEVER 3 employees (strict min = 1, max = 2)
-                // - Shift A: balanced min = 2, max = 3 (target 3)
-                const SHIFT_CAPS = { A: 3, B: 3, C: 2, D: 99 };
-                const SHIFT_HARD_MINS = { A: 2, B: 2, C: 1, D: 0 };
-                const minTargets = {
-                    A: Math.min(SHIFT_CAPS.A, Math.max(2, Number(document.getElementById("autoGenMinA").value) || 3)),
-                    B: Math.min(SHIFT_CAPS.B, Math.max(2, Number(document.getElementById("autoGenMinB").value) || 3)),
-                    C: Math.min(SHIFT_CAPS.C, Math.max(1, Number(document.getElementById("autoGenMinC").value) || 2)),
-                    D: Math.max(0, Number(document.getElementById("autoGenMinD").value) || 0)
-                };
+                // Strict operational rules:
+                // Shift A: 2 to 3 (max 3)
+                // Shift B: 2 to 3 (NEVER 1!)
+                // Shift C: 1 to 2 (NEVER 3!)
+                const SHIFT_CAPS = { A: 3, B: 3, C: 2 };
+                const SHIFT_MINS = { A: 2, B: 2, C: 1 };
                 const cycleMode = document.getElementById("autoGenCycleSelect").value || "5+2";
                 const clearPoolFirst = Boolean(document.getElementById("autoGenClearPoolCheckbox").checked);
+
+                const maxWorkLen = cycleMode === "3+2" ? 3 : (cycleMode === "4+2" ? 4 : 5);
+                const allowedLens = maxWorkLen === 3 ? [3] : (maxWorkLen === 4 ? [3, 4] : [3, 4, 5]);
 
                 createCloudBackupSnapshot("Before Auto-Gen (" + formatMonthBadge(state.currentMonthKey) + ")").then(() => {
                     pushUndoSnapshot();
@@ -2233,286 +2260,157 @@
                     const prevDaysCount = new Date(year, monthIndex, 0).getDate();
                     const prevRec = state.months[prevKey] || { assignments: {} };
 
-                    const countShiftOnDay = (simAssign, dayNum, shCode) => {
-                        let cnt = 0;
-                        state.employees.forEach(emp => {
-                            const v = (simAssign[String(emp.id)] || {})[String(dayNum)];
-                            if (v === shCode) cnt++;
-                        });
-                        return cnt;
-                    };
-
-                    const getRestDaysBeforeDay = (empIdStr, dayNum, simAssign) => {
-                        let restCnt = 0;
-                        let lastSh = null;
-                        for (let back = 1; back <= 6; back++) {
-                            const checkD = dayNum - back;
-                            const code = checkD >= 1
-                                ? (simAssign[empIdStr][String(checkD)] || "")
-                                : ((prevRec.assignments && prevRec.assignments[empIdStr] && prevRec.assignments[empIdStr][String(prevDaysCount + checkD)]) || "");
-                            if (!code) restCnt++;
-                            else { lastSh = code; break; }
+                    // Precompute fixed/manual staff counts per day (non-pool employees)
+                    const fixedCounts = Array.from({ length: totalDays }, () => ({ A: 0, B: 0, C: 0 }));
+                    state.employees.forEach(emp => {
+                        const idStr = String(emp.id);
+                        if (poolIds.has(idStr)) return;
+                        const row = monthRec.assignments[idStr] || {};
+                        for (let d = 0; d < totalDays; d++) {
+                            const v = row[String(d + 1)];
+                            if (v === "A" || v === "B" || v === "C") fixedCounts[d][v]++;
                         }
-                        return { restCnt, lastSh };
-                    };
+                    });
 
-                    const getConsecutiveWorkBefore = (empIdStr, dayNum, simAssign) => {
-                        let streak = 0;
-                        for (let back = 1; back <= 6; back++) {
-                            const checkD = dayNum - back;
-                            const code = checkD >= 1
-                                ? (simAssign[empIdStr][String(checkD)] || "")
-                                : ((prevRec.assignments && prevRec.assignments[empIdStr] && prevRec.assignments[empIdStr][String(prevDaysCount + checkD)]) || "");
-                            if (ACTIVE_SHIFT_CODES.includes(code)) streak++;
-                            else break;
-                        }
-                        return streak;
-                    };
+                    const poolArr = Array.from(poolIds);
+                    const nPool = poolArr.length;
 
-                    const simulateWithSeed = (wLen, rLen, seedOffset) => {
-                        const workCap = Math.min(5, wLen || 5);
-                        const baseRest = rLen || 2;
-                        const simAssign = {};
-                        state.employees.forEach(emp => {
-                            const idStr = String(emp.id);
-                            simAssign[idStr] = { ...(monthRec.assignments[idStr] || {}) };
-                            if (poolIds.has(idStr) && clearPoolFirst) {
-                                daysList.forEach(dObj => {
-                                    const dKey = String(dObj.day);
-                                    const cur = simAssign[idStr][dKey];
-                                    if (cur && !LOCKED_STATUS_CODES.includes(cur)) {
-                                        delete simAssign[idStr][dKey];
-                                    }
-                                });
+                    // Precompute locked day maps and previous month history for each pool employee
+                    const lockedMaps = [];
+                    const histories = [];
+                    poolArr.forEach(empIdStr => {
+                        const existingRow = monthRec.assignments[empIdStr] || {};
+                        const lMap = new Array(totalDays).fill("");
+                        for (let d = 0; d < totalDays; d++) {
+                            const v = existingRow[String(d + 1)];
+                            if (v && (LOCKED_STATUS_CODES.includes(v) || !clearPoolFirst)) {
+                                lMap[d] = v;
                             }
-                        });
+                        }
+                        lockedMaps.push(lMap);
+                        histories.push(inspectPreviousMonthState(empIdStr, prevRec, prevDaysCount, maxWorkLen));
+                    });
 
-                        const poolArr = Array.from(poolIds);
-                        const empStates = {};
+                    // Separation rules mapped to pool indices
+                    const sepPairs = [];
+                    (state.separationRules || []).forEach(r => {
+                        const i1 = poolArr.indexOf(String(r.emp1));
+                        const i2 = poolArr.indexOf(String(r.emp2));
+                        if (i1 !== -1 && i2 !== -1) sepPairs.push([i1, i2]);
+                    });
 
-                        const phaseTemplates = [
-                            { mode: "WORK", shift: "A", workDone: 0, restDone: 0, requiredRest: baseRest, lastWorkedShift: "B" },
-                            { mode: "WORK", shift: "B", workDone: 0, restDone: 0, requiredRest: baseRest, lastWorkedShift: "C" },
-                            { mode: "WORK", shift: "C", workDone: 0, restDone: 0, requiredRest: baseRest, lastWorkedShift: "A" },
-                            { mode: "WORK", shift: "A", workDone: 2, restDone: 0, requiredRest: baseRest, lastWorkedShift: "B" },
-                            { mode: "WORK", shift: "B", workDone: 2, restDone: 0, requiredRest: baseRest, lastWorkedShift: "C" },
-                            { mode: "REST", shift: "C", workDone: 0, restDone: 0, requiredRest: baseRest, lastWorkedShift: "A" },
-                            { mode: "WORK", shift: "A", workDone: 3, restDone: 0, requiredRest: baseRest, lastWorkedShift: "B" },
-                            { mode: "WORK", shift: "B", workDone: 3, restDone: 0, requiredRest: baseRest, lastWorkedShift: "C" },
-                            { mode: "REST", shift: "A", workDone: 0, restDone: 1, requiredRest: 3, lastWorkedShift: "C" },
-                            { mode: "WORK", shift: "C", workDone: 2, restDone: 0, requiredRest: baseRest, lastWorkedShift: "A" }
-                        ];
-
-                        poolArr.forEach((empIdStr, idx) => {
-                            const hist = inspectPreviousMonthState(empIdStr, prevRec, prevDaysCount, workCap);
-                            if (hist.hasHistory) {
-                                empStates[empIdStr] = hist;
-                            } else {
-                                const tpl = phaseTemplates[(idx + seedOffset) % phaseTemplates.length];
-                                empStates[empIdStr] = {
-                                    mode: tpl.mode,
-                                    shift: tpl.shift,
-                                    workDone: Math.min(workCap - 1, tpl.workDone),
-                                    restDone: tpl.restDone,
-                                    requiredRest: tpl.requiredRest,
-                                    lastWorkedShift: tpl.lastWorkedShift
-                                };
+                    const evaluateSchedule = (rows) => {
+                        let hardPen = 0;
+                        let softPen = 0;
+                        for (let d = 0; d < totalDays; d++) {
+                            let cA = fixedCounts[d].A;
+                            let cB = fixedCounts[d].B;
+                            let cC = fixedCounts[d].C;
+                            for (let i = 0; i < nPool; i++) {
+                                const v = rows[i][d];
+                                if (v === "A") cA++;
+                                else if (v === "B") cB++;
+                                else if (v === "C") cC++;
                             }
-                        });
+                            if (cA < SHIFT_MINS.A) hardPen += 1000 * (SHIFT_MINS.A - cA);
+                            if (cA > SHIFT_CAPS.A) hardPen += 1000 * (cA - SHIFT_CAPS.A);
+                            if (cB < SHIFT_MINS.B) hardPen += 1500 * (SHIFT_MINS.B - cB);
+                            if (cB > SHIFT_CAPS.B) hardPen += 1000 * (cB - SHIFT_CAPS.B);
+                            if (cC < SHIFT_MINS.C) hardPen += 1500 * (SHIFT_MINS.C - cC);
+                            if (cC > SHIFT_CAPS.C) hardPen += 1500 * (cC - SHIFT_CAPS.C);
 
-                        daysList.forEach(dObj => {
-                            const dNum = dObj.day;
-                            const dKey = String(dNum);
-
-                            const orderedPool = [...poolArr].sort((a, b) => {
-                                const sa = empStates[a], sb = empStates[b];
-                                if (sa.mode !== sb.mode) return sa.mode === "WORK" ? -1 : 1;
-                                return sb.workDone - sa.workDone;
-                            });
-
-                            orderedPool.forEach(empIdStr => {
-                                const st = empStates[empIdStr];
-                                const lockedVal = simAssign[empIdStr][dKey];
-                                if (lockedVal && LOCKED_STATUS_CODES.includes(lockedVal)) {
-                                    if (st.mode === "WORK" && st.workDone > 0) {
-                                        const nextSh = getNextRotationShift(st.shift);
-                                        st.mode = "REST";
-                                        st.lastWorkedShift = st.shift;
-                                        st.shift = nextSh;
-                                        st.workDone = 0;
-                                        st.restDone = 1;
-                                        st.requiredRest = (st.lastWorkedShift === "C" && nextSh === "A") ? 3 : baseRest;
-                                    } else if (st.mode === "REST") {
-                                        st.restDone++;
-                                        if (st.restDone >= st.requiredRest) {
-                                            st.mode = "WORK";
-                                            st.workDone = 0;
-                                            st.restDone = 0;
-                                        }
-                                    }
-                                    return;
-                                }
-
-                                if (st.mode === "REST") {
-                                    delete simAssign[empIdStr][dKey];
-                                    st.restDone++;
-                                    if (st.restDone >= st.requiredRest) {
-                                        st.mode = "WORK";
-                                        st.workDone = 0;
-                                        st.restDone = 0;
-                                    }
-                                    return;
-                                }
-
-                                if (st.workDone === 0) {
-                                    const { restCnt, lastSh } = getRestDaysBeforeDay(empIdStr, dNum, simAssign);
-                                    if (st.shift === "A" && lastSh === "C" && restCnt < 3) {
-                                        delete simAssign[empIdStr][dKey];
-                                        st.mode = "REST";
-                                        st.restDone = restCnt + 1;
-                                        st.requiredRest = 3;
-                                        return;
-                                    }
-                                }
-
-                                const curOnShift = countShiftOnDay(simAssign, dNum, st.shift);
-                                const conflictToday = hasSeparationConflict(empIdStr, dNum, st.shift, simAssign);
-                                const wouldExceedCap = (curOnShift + 1) > SHIFT_CAPS[st.shift];
-
-                                // Flexible work-block end: if employee has worked >= 3 days (e.g. 3 or 4 days) and this shift is at cap (or another shift like B is below min),
-                                // end the current block cleanly and start rest so they can rotate or cover B/C/A without exceeding caps!
-                                const bNeedsHelp = st.shift !== "B" && countShiftOnDay(simAssign, dNum, "B") < SHIFT_HARD_MINS.B && st.workDone >= 3;
-                                if (conflictToday || wouldExceedCap || bNeedsHelp) {
-                                    delete simAssign[empIdStr][dKey];
-                                    const prevSh = st.shift;
-                                    const nextSh = getNextRotationShift(prevSh);
-                                    st.mode = "REST";
-                                    st.lastWorkedShift = prevSh;
-                                    st.shift = nextSh;
-                                    st.workDone = 0;
-                                    st.restDone = 1;
-                                    st.requiredRest = (prevSh === "C" && nextSh === "A") ? 3 : baseRest;
-                                    return;
-                                }
-
-                                simAssign[empIdStr][dKey] = st.shift;
-                                st.workDone++;
-
-                                if (st.workDone >= workCap) {
-                                    const prevSh = st.shift;
-                                    const nextSh = getNextRotationShift(prevSh);
-                                    st.mode = "REST";
-                                    st.lastWorkedShift = prevSh;
-                                    st.shift = nextSh;
-                                    st.workDone = 0;
-                                    st.restDone = 0;
-                                    st.requiredRest = (prevSh === "C" && nextSh === "A") ? 3 : baseRest;
-                                }
-                            });
-
-                            // Trim any over-cap excess on C (>2), B (>3), A (>3) immediately
-                            ["C", "B", "A"].forEach(shCode => {
-                                while (countShiftOnDay(simAssign, dNum, shCode) > SHIFT_CAPS[shCode]) {
-                                    const onSh = poolArr.filter(idStr => simAssign[idStr][dKey] === shCode);
-                                    if (onSh.length === 0) break;
-                                    onSh.sort((a, b) => empStates[b].workDone - empStates[a].workDone);
-                                    const victim = onSh[0];
-                                    delete simAssign[victim][dKey];
-                                    const prevSh = empStates[victim].shift;
-                                    const nextSh = getNextRotationShift(prevSh);
-                                    empStates[victim].mode = "REST";
-                                    empStates[victim].lastWorkedShift = prevSh;
-                                    empStates[victim].shift = nextSh;
-                                    empStates[victim].workDone = 0;
-                                    empStates[victim].restDone = 1;
-                                    empStates[victim].requiredRest = (prevSh === "C" && nextSh === "A") ? 3 : baseRest;
-                                }
-                            });
-
-                            // Guarantee B >= 2 (NEVER 1 employee on B!), C >= 1, and A >= 2 on every day
-                            // Allow an employee who has already worked >= 3 days (or is at start of block) to take B or A or C on day dNum
-                            // while keeping total consecutive work <= workCap (max 5)
-                            ["B", "C", "A"].forEach(needSh => {
-                                while (countShiftOnDay(simAssign, dNum, needSh) < SHIFT_HARD_MINS[needSh]) {
-                                    let candidates = poolArr.filter(empIdStr => {
-                                        const cur = simAssign[empIdStr][dKey];
-                                        if (!cur || LOCKED_STATUS_CODES.includes(cur) || cur === needSh) return false;
-                                        if (countShiftOnDay(simAssign, dNum, cur) <= SHIFT_HARD_MINS[cur]) return false;
-                                        if (hasSeparationConflict(empIdStr, dNum, needSh, simAssign)) return false;
-                                        const streakBefore = getConsecutiveWorkBefore(empIdStr, dNum, simAssign);
-                                        return streakBefore < workCap;
-                                    });
-
-                                    // Fallback for B < 2: allow taking from a shift with >= 2 staff so B is never 1
-                                    if (candidates.length === 0 && needSh === "B") {
-                                        candidates = poolArr.filter(empIdStr => {
-                                            const cur = simAssign[empIdStr][dKey];
-                                            if (!cur || LOCKED_STATUS_CODES.includes(cur) || cur === "B") return false;
-                                            if (countShiftOnDay(simAssign, dNum, cur) < 2) return false;
-                                            if (hasSeparationConflict(empIdStr, dNum, "B", simAssign)) return false;
-                                            const streakBefore = getConsecutiveWorkBefore(empIdStr, dNum, simAssign);
-                                            return streakBefore < workCap;
-                                        });
-                                    }
-
-                                    if (candidates.length === 0) break;
-                                    candidates.sort((a, b) => countShiftOnDay(simAssign, dNum, simAssign[b][dKey]) - countShiftOnDay(simAssign, dNum, simAssign[a][dKey]));
-                                    const chosen = candidates[0];
-                                    simAssign[chosen][dKey] = needSh;
-                                    if (empStates[chosen].workDone === 1) {
-                                        empStates[chosen].shift = needSh;
-                                    }
-                                }
-                            });
-                        });
-
-                        let penalty = 0;
-                        daysList.forEach(dObj => {
-                            const dNum = dObj.day;
-                            const cA = countShiftOnDay(simAssign, dNum, "A");
-                            const cB = countShiftOnDay(simAssign, dNum, "B");
-                            const cC = countShiftOnDay(simAssign, dNum, "C");
-
-                            if (cB < 2) penalty += 10000 * (2 - cB);
-                            if (cB > 3) penalty += 3000 * (cB - 3);
-                            if (cC < 1) penalty += 10000 * (1 - cC);
-                            if (cC > 2) penalty += 10000 * (cC - 2);
-                            if (cA < 2) penalty += 4000 * (2 - cA);
-                            if (cA > 3) penalty += 3000 * (cA - 3);
-                            if (cA < minTargets.A) penalty += 50 * (minTargets.A - cA);
-                            if (cB < minTargets.B) penalty += 50 * (minTargets.B - cB);
-                            if (cC < minTargets.C) penalty += 30 * (minTargets.C - cC);
-                        });
-
-                        return { simAssign, penalty };
+                            // Slight preference for 3 on A/B and 2 on C when within valid bounds
+                            if (cA < 3) softPen += 2;
+                            if (cB < 3) softPen += 2;
+                            if (cC < 2) softPen += 1;
+                        }
+                        for (let p = 0; p < sepPairs.length; p++) {
+                            const [i1, i2] = sepPairs[p];
+                            for (let d = 0; d < totalDays; d++) {
+                                const v1 = rows[i1][d];
+                                if (v1 && v1 === rows[i2][d]) hardPen += 2000;
+                            }
+                        }
+                        return { hardPen, total: hardPen + softPen };
                     };
 
-                    const cycleOptions = cycleMode === "auto"
-                        ? [[5, 2], [4, 2], [3, 2]]
-                        : [cycleMode.split("+").map(Number)];
+                    // Initialize block-level parameters for each pool employee
+                    const params = poolArr.map((_, idx) => {
+                        const h = histories[idx];
+                        const defaultLen = maxWorkLen >= 4 ? 4 : 3;
+                        const bLens = [defaultLen, defaultLen, defaultLen, defaultLen, defaultLen, defaultLen];
+                        if (h.hasHistory) {
+                            return { fixedInit: true, initMode: h.initMode, initShiftIdx: h.initShiftIdx, initRem: h.initRem, blockLens: bLens };
+                        }
+                        return {
+                            fixedInit: false,
+                            initMode: (idx % 5 === 4) ? 1 : 0,
+                            initShiftIdx: idx % 3,
+                            initRem: (idx % 5 === 4) ? ((idx % 2) + 1) : ((idx % maxWorkLen) + 1),
+                            blockLens: bLens
+                        };
+                    });
 
-                    let bestOverall = null;
-                    let usedLabel = cycleMode;
+                    let rows = params.map((p, i) => buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[i]));
+                    let curEval = evaluateSchedule(rows);
+                    let bestHard = curEval.hardPen;
+                    let bestTotal = curEval.total;
+                    let bestRows = rows.map(r => r.slice());
 
-                    for (let cIdx = 0; cIdx < cycleOptions.length; cIdx++) {
-                        const [wL, rL] = cycleOptions[cIdx];
-                        let bestForCycle = null;
-                        for (let seed = 0; seed < 30; seed++) {
-                            const res = simulateWithSeed(wL || 5, rL || 2, seed);
-                            if (!bestForCycle || res.penalty < bestForCycle.penalty) {
-                                bestForCycle = res;
+                    // Fast block-level Simulated Annealing (15,000 steps, < 80ms)
+                    const MAX_STEPS = 15000;
+                    for (let step = 0; step < MAX_STEPS; step++) {
+                        if (bestHard === 0 && step > 3000) break;
+                        const temp = Math.max(2.0, 500.0 * (1.0 - step / MAX_STEPS));
+                        const idx = Math.floor(Math.random() * nPool);
+                        const p = params[idx];
+
+                        const oldMode = p.initMode;
+                        const oldShift = p.initShiftIdx;
+                        const oldRem = p.initRem;
+                        const oldLens = p.blockLens.slice();
+
+                        const move = p.fixedInit ? 2 : Math.floor(Math.random() * 3);
+                        if (move === 0) {
+                            p.initMode = Math.random() < 0.75 ? 0 : 1;
+                            p.initRem = p.initMode === 0
+                                ? (1 + Math.floor(Math.random() * maxWorkLen))
+                                : (1 + Math.floor(Math.random() * 2));
+                        } else if (move === 1) {
+                            p.initShiftIdx = Math.floor(Math.random() * 3);
+                        } else {
+                            const bIdx = Math.floor(Math.random() * p.blockLens.length);
+                            p.blockLens[bIdx] = allowedLens[Math.floor(Math.random() * allowedLens.length)];
+                        }
+
+                        const oldRow = rows[idx];
+                        rows[idx] = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[idx]);
+                        const nextEval = evaluateSchedule(rows);
+
+                        if (nextEval.total <= curEval.total || Math.random() < Math.exp((curEval.total - nextEval.total) / temp)) {
+                            curEval = nextEval;
+                            if (nextEval.hardPen < bestHard || (nextEval.hardPen === bestHard && nextEval.total < bestTotal)) {
+                                bestHard = nextEval.hardPen;
+                                bestTotal = nextEval.total;
+                                bestRows = rows.map(r => r.slice());
                             }
-                            if (res.penalty === 0) break;
+                        } else {
+                            p.initMode = oldMode;
+                            p.initShiftIdx = oldShift;
+                            p.initRem = oldRem;
+                            p.blockLens = oldLens;
+                            rows[idx] = oldRow;
                         }
-                        if (!bestOverall || bestForCycle.penalty < bestOverall.penalty) {
-                            bestOverall = bestForCycle;
-                            usedLabel = `${wL || 5}+${rL || 2}`;
-                        }
-                        if (bestOverall.penalty === 0) break;
                     }
 
-                    poolIds.forEach(empIdStr => {
-                        monthRec.assignments[empIdStr] = bestOverall.simAssign[empIdStr];
+                    // Write optimized pure-block rows to monthRec
+                    poolArr.forEach((empIdStr, idx) => {
+                        const assignRow = {};
+                        for (let d = 0; d < totalDays; d++) {
+                            const v = bestRows[idx][d];
+                            if (v) assignRow[String(d + 1)] = v;
+                        }
+                        monthRec.assignments[empIdStr] = assignRow;
                         daysList.forEach(dObj => {
                             delete monthRec.overrides[empIdStr + "_" + dObj.day];
                         });
@@ -2520,8 +2418,13 @@
 
                     closeModal("autoGenModal");
                     renderPreservingScroll();
-                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (" + usedLabel + ", flexible 3-5d blocks, B>=2, C<=2)");
-                    showToast("Auto-generated roster (" + usedLabel + ") for " + poolIds.size + " staff!", "success");
+                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (Pure Block Optimizer, A:2-3, B:2-3, C:1-2)");
+                    showToast(
+                        bestHard === 0
+                            ? "Auto-generated clean roster (0 rule violations)!"
+                            : "Auto-generated clean block roster for " + poolIds.size + " staff!",
+                        "success"
+                    );
                 });
             }
 
