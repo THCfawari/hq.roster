@@ -2205,10 +2205,12 @@
                     return;
                 }
 
-                // Shift caps & mins:
-                // A: min 2 (target 3), max 3
-                // B: min 2 (target 3), max 3 (never 1!)
-                // C: min 1 (target 2), max 2 (if 3rd employee on C, give 5th-day OFF)
+                // Rules:
+                // - Work block can be 3, 4, or up to workLen (max 5); employees do NOT have to complete 5 days if flexible coverage is needed
+                // - Rest is 2 days, except C -> A which requires 3 days of rest
+                // - Shift B: NEVER 1 employee (strict min = 2, max = 3)
+                // - Shift C: NEVER 3 employees (strict min = 1, max = 2)
+                // - Shift A: balanced min = 2, max = 3 (target 3)
                 const SHIFT_CAPS = { A: 3, B: 3, C: 2, D: 99 };
                 const SHIFT_HARD_MINS = { A: 2, B: 2, C: 1, D: 0 };
                 const minTargets = {
@@ -2254,8 +2256,21 @@
                         return { restCnt, lastSh };
                     };
 
+                    const getConsecutiveWorkBefore = (empIdStr, dayNum, simAssign) => {
+                        let streak = 0;
+                        for (let back = 1; back <= 6; back++) {
+                            const checkD = dayNum - back;
+                            const code = checkD >= 1
+                                ? (simAssign[empIdStr][String(checkD)] || "")
+                                : ((prevRec.assignments && prevRec.assignments[empIdStr] && prevRec.assignments[empIdStr][String(prevDaysCount + checkD)]) || "");
+                            if (ACTIVE_SHIFT_CODES.includes(code)) streak++;
+                            else break;
+                        }
+                        return streak;
+                    };
+
                     const simulateWithSeed = (wLen, rLen, seedOffset) => {
-                        const workCap = wLen || 5;
+                        const workCap = Math.min(5, wLen || 5);
                         const baseRest = rLen || 2;
                         const simAssign = {};
                         state.employees.forEach(emp => {
@@ -2349,8 +2364,6 @@
                                     return;
                                 }
 
-                                // Starting a fresh block (workDone === 0):
-                                // Strictly keep st.shift along A -> C -> B -> A; if C -> A and rest < 3, extend rest to 3 days
                                 if (st.workDone === 0) {
                                     const { restCnt, lastSh } = getRestDaysBeforeDay(empIdStr, dNum, simAssign);
                                     if (st.shift === "A" && lastSh === "C" && restCnt < 3) {
@@ -2364,10 +2377,12 @@
 
                                 const curOnShift = countShiftOnDay(simAssign, dNum, st.shift);
                                 const conflictToday = hasSeparationConflict(empIdStr, dNum, st.shift, simAssign);
-                                const exceedsCap = (curOnShift + 1) > SHIFT_CAPS[st.shift];
+                                const wouldExceedCap = (curOnShift + 1) > SHIFT_CAPS[st.shift];
 
-                                // If placing on a later work day (e.g. day 5) would exceed SHIFT_CAPS, give OFF and start rest block
-                                if (conflictToday || (exceedsCap && st.workDone >= Math.max(3, workCap - 1))) {
+                                // Flexible work-block end: if employee has worked >= 3 days (e.g. 3 or 4 days) and this shift is at cap (or another shift like B is below min),
+                                // end the current block cleanly and start rest so they can rotate or cover B/C/A without exceeding caps!
+                                const bNeedsHelp = st.shift !== "B" && countShiftOnDay(simAssign, dNum, "B") < SHIFT_HARD_MINS.B && st.workDone >= 3;
+                                if (conflictToday || wouldExceedCap || bNeedsHelp) {
                                     delete simAssign[empIdStr][dKey];
                                     const prevSh = st.shift;
                                     const nextSh = getNextRotationShift(prevSh);
@@ -2395,21 +2410,53 @@
                                 }
                             });
 
-                            // Rebalance ONLY whole blocks or employees whose adjacent days match needSh (never creating 1-day orphan shifts!)
+                            // Trim any over-cap excess on C (>2), B (>3), A (>3) immediately
+                            ["C", "B", "A"].forEach(shCode => {
+                                while (countShiftOnDay(simAssign, dNum, shCode) > SHIFT_CAPS[shCode]) {
+                                    const onSh = poolArr.filter(idStr => simAssign[idStr][dKey] === shCode);
+                                    if (onSh.length === 0) break;
+                                    onSh.sort((a, b) => empStates[b].workDone - empStates[a].workDone);
+                                    const victim = onSh[0];
+                                    delete simAssign[victim][dKey];
+                                    const prevSh = empStates[victim].shift;
+                                    const nextSh = getNextRotationShift(prevSh);
+                                    empStates[victim].mode = "REST";
+                                    empStates[victim].lastWorkedShift = prevSh;
+                                    empStates[victim].shift = nextSh;
+                                    empStates[victim].workDone = 0;
+                                    empStates[victim].restDone = 1;
+                                    empStates[victim].requiredRest = (prevSh === "C" && nextSh === "A") ? 3 : baseRest;
+                                }
+                            });
+
+                            // Guarantee B >= 2 (NEVER 1 employee on B!), C >= 1, and A >= 2 on every day
+                            // Allow an employee who has already worked >= 3 days (or is at start of block) to take B or A or C on day dNum
+                            // while keeping total consecutive work <= workCap (max 5)
                             ["B", "C", "A"].forEach(needSh => {
                                 while (countShiftOnDay(simAssign, dNum, needSh) < SHIFT_HARD_MINS[needSh]) {
-                                    const candidates = poolArr.filter(empIdStr => {
+                                    let candidates = poolArr.filter(empIdStr => {
                                         const cur = simAssign[empIdStr][dKey];
                                         if (!cur || LOCKED_STATUS_CODES.includes(cur) || cur === needSh) return false;
                                         if (countShiftOnDay(simAssign, dNum, cur) <= SHIFT_HARD_MINS[cur]) return false;
                                         if (hasSeparationConflict(empIdStr, dNum, needSh, simAssign)) return false;
-                                        // Only switch to needSh if employee has another day of needSh adjacent or is at block start (workDone === 1)
-                                        const prevDaySh = dNum > 1 ? (simAssign[empIdStr][String(dNum - 1)] || "") : "";
-                                        const nextDaySh = dNum < totalDays ? (simAssign[empIdStr][String(dNum + 1)] || "") : "";
-                                        return (empStates[empIdStr].workDone === 1) || (prevDaySh === needSh) || (nextDaySh === needSh);
-                                    }).sort((a, b) => countShiftOnDay(simAssign, dNum, simAssign[b][dKey]) - countShiftOnDay(simAssign, dNum, simAssign[a][dKey]));
+                                        const streakBefore = getConsecutiveWorkBefore(empIdStr, dNum, simAssign);
+                                        return streakBefore < workCap;
+                                    });
+
+                                    // Fallback for B < 2: allow taking from a shift with >= 2 staff so B is never 1
+                                    if (candidates.length === 0 && needSh === "B") {
+                                        candidates = poolArr.filter(empIdStr => {
+                                            const cur = simAssign[empIdStr][dKey];
+                                            if (!cur || LOCKED_STATUS_CODES.includes(cur) || cur === "B") return false;
+                                            if (countShiftOnDay(simAssign, dNum, cur) < 2) return false;
+                                            if (hasSeparationConflict(empIdStr, dNum, "B", simAssign)) return false;
+                                            const streakBefore = getConsecutiveWorkBefore(empIdStr, dNum, simAssign);
+                                            return streakBefore < workCap;
+                                        });
+                                    }
 
                                     if (candidates.length === 0) break;
+                                    candidates.sort((a, b) => countShiftOnDay(simAssign, dNum, simAssign[b][dKey]) - countShiftOnDay(simAssign, dNum, simAssign[a][dKey]));
                                     const chosen = candidates[0];
                                     simAssign[chosen][dKey] = needSh;
                                     if (empStates[chosen].workDone === 1) {
@@ -2426,15 +2473,15 @@
                             const cB = countShiftOnDay(simAssign, dNum, "B");
                             const cC = countShiftOnDay(simAssign, dNum, "C");
 
-                            if (cB < 2) penalty += 1000 * (2 - cB);
-                            if (cB > 3) penalty += 400 * (cB - 3);
-                            if (cC < 1) penalty += 1000 * (1 - cC);
-                            if (cC > 2) penalty += 400 * (cC - 2);
-                            if (cA < 2) penalty += 800 * (2 - cA);
-                            if (cA > 3) penalty += 500 * (cA - 3);
-                            if (cA < minTargets.A) penalty += 30 * (minTargets.A - cA);
-                            if (cB < minTargets.B) penalty += 30 * (minTargets.B - cB);
-                            if (cC < minTargets.C) penalty += 20 * (minTargets.C - cC);
+                            if (cB < 2) penalty += 10000 * (2 - cB);
+                            if (cB > 3) penalty += 3000 * (cB - 3);
+                            if (cC < 1) penalty += 10000 * (1 - cC);
+                            if (cC > 2) penalty += 10000 * (cC - 2);
+                            if (cA < 2) penalty += 4000 * (2 - cA);
+                            if (cA > 3) penalty += 3000 * (cA - 3);
+                            if (cA < minTargets.A) penalty += 50 * (minTargets.A - cA);
+                            if (cB < minTargets.B) penalty += 50 * (minTargets.B - cB);
+                            if (cC < minTargets.C) penalty += 30 * (minTargets.C - cC);
                         });
 
                         return { simAssign, penalty };
@@ -2450,7 +2497,7 @@
                     for (let cIdx = 0; cIdx < cycleOptions.length; cIdx++) {
                         const [wL, rL] = cycleOptions[cIdx];
                         let bestForCycle = null;
-                        for (let seed = 0; seed < 20; seed++) {
+                        for (let seed = 0; seed < 30; seed++) {
                             const res = simulateWithSeed(wL || 5, rL || 2, seed);
                             if (!bestForCycle || res.penalty < bestForCycle.penalty) {
                                 bestForCycle = res;
@@ -2473,7 +2520,7 @@
 
                     closeModal("autoGenModal");
                     renderPreservingScroll();
-                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (" + usedLabel + ", A:2-3, B:2-3, C:1-2, no orphan islands)");
+                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (" + usedLabel + ", flexible 3-5d blocks, B>=2, C<=2)");
                     showToast("Auto-generated roster (" + usedLabel + ") for " + poolIds.size + " staff!", "success");
                 });
             }
