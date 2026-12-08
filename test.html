@@ -2331,75 +2331,110 @@
                                 if (v1 && v1 === rows[i2][d]) hardPen += 2000;
                             }
                         }
+                        // Strongly prefer 5-day and 4-day blocks; keep 3-day blocks strictly for necessity only
+                        if (maxWorkLen >= 4) {
+                            for (let i = 0; i < nPool; i++) {
+                                const r = rows[i];
+                                let d = 0;
+                                while (d < totalDays) {
+                                    const sh = r[d];
+                                    if (sh && (sh === "A" || sh === "B" || sh === "C")) {
+                                        const start = d;
+                                        while (d < totalDays && r[d] === sh) d++;
+                                        const len = d - start;
+                                        // Full interior block (not clipped by month start/end)
+                                        if (start > 0 && d < totalDays) {
+                                            if (len === 3) softPen += 120;
+                                            else if (len === 4 && maxWorkLen === 5) softPen += 5;
+                                        }
+                                    } else {
+                                        d++;
+                                    }
+                                }
+                            }
+                        }
                         return { hardPen, total: hardPen + softPen };
                     };
 
-                    // Initialize block-level parameters for each pool employee
-                    const params = poolArr.map((_, idx) => {
-                        const h = histories[idx];
-                        const defaultLen = maxWorkLen >= 4 ? 4 : 3;
-                        const bLens = [defaultLen, defaultLen, defaultLen, defaultLen, defaultLen, defaultLen];
-                        if (h.hasHistory) {
-                            return { fixedInit: true, initMode: h.initMode, initShiftIdx: h.initShiftIdx, initRem: h.initRem, blockLens: bLens };
-                        }
-                        return {
-                            fixedInit: false,
-                            initMode: (idx % 5 === 4) ? 1 : 0,
-                            initShiftIdx: idx % 3,
-                            initRem: (idx % 5 === 4) ? ((idx % 2) + 1) : ((idx % maxWorkLen) + 1),
-                            blockLens: bLens
-                        };
-                    });
+                    const preferredLens = maxWorkLen === 3 ? [3] : (maxWorkLen === 4 ? [4] : [4, 5]);
+                    let bestHard = Infinity;
+                    let bestTotal = Infinity;
+                    let bestRows = null;
 
-                    let rows = params.map((p, i) => buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[i]));
-                    let curEval = evaluateSchedule(rows);
-                    let bestHard = curEval.hardPen;
-                    let bestTotal = curEval.total;
-                    let bestRows = rows.map(r => r.slice());
-
-                    // Fast block-level Simulated Annealing (15,000 steps, < 80ms)
-                    const MAX_STEPS = 15000;
-                    for (let step = 0; step < MAX_STEPS; step++) {
-                        if (bestHard === 0 && step > 3000) break;
-                        const temp = Math.max(2.0, 500.0 * (1.0 - step / MAX_STEPS));
-                        const idx = Math.floor(Math.random() * nPool);
-                        const p = params[idx];
-
-                        const oldMode = p.initMode;
-                        const oldShift = p.initShiftIdx;
-                        const oldRem = p.initRem;
-                        const oldLens = p.blockLens.slice();
-
-                        const move = p.fixedInit ? 2 : Math.floor(Math.random() * 3);
-                        if (move === 0) {
-                            p.initMode = Math.random() < 0.75 ? 0 : 1;
-                            p.initRem = p.initMode === 0
-                                ? (1 + Math.floor(Math.random() * maxWorkLen))
-                                : (1 + Math.floor(Math.random() * 2));
-                        } else if (move === 1) {
-                            p.initShiftIdx = Math.floor(Math.random() * 3);
-                        } else {
-                            const bIdx = Math.floor(Math.random() * p.blockLens.length);
-                            p.blockLens[bIdx] = allowedLens[Math.floor(Math.random() * allowedLens.length)];
-                        }
-
-                        const oldRow = rows[idx];
-                        rows[idx] = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[idx]);
-                        const nextEval = evaluateSchedule(rows);
-
-                        if (nextEval.total <= curEval.total || Math.random() < Math.exp((curEval.total - nextEval.total) / temp)) {
-                            curEval = nextEval;
-                            if (nextEval.hardPen < bestHard || (nextEval.hardPen === bestHard && nextEval.total < bestTotal)) {
-                                bestHard = nextEval.hardPen;
-                                bestTotal = nextEval.total;
-                                bestRows = rows.map(r => r.slice());
+                    // 2 fast restarts x 12,000 steps with smooth exponential cooling
+                    const RESTARTS = 2;
+                    const STEPS_PER_RESTART = 12000;
+                    for (let restart = 0; restart < RESTARTS; restart++) {
+                        const defaultLen = (maxWorkLen === 5 && restart === 1) ? 5 : (maxWorkLen >= 4 ? 4 : 3);
+                        const params = poolArr.map((_, idx) => {
+                            const h = histories[idx];
+                            const bLens = [defaultLen, defaultLen, defaultLen, defaultLen, defaultLen, defaultLen];
+                            if (h.hasHistory) {
+                                return { fixedInit: true, initMode: h.initMode, initShiftIdx: h.initShiftIdx, initRem: h.initRem, blockLens: bLens };
                             }
-                        } else {
-                            p.initMode = oldMode;
-                            p.initShiftIdx = oldShift;
-                            p.initRem = oldRem;
-                            p.blockLens = oldLens;
-                            rows[idx] = oldRow;
+                            return {
+                                fixedInit: false,
+                                initMode: (idx % 5 === 4) ? 1 : 0,
+                                initShiftIdx: (idx + restart) % 3,
+                                initRem: (idx % 5 === 4) ? ((idx % 2) + 1) : (((idx + restart) % maxWorkLen) + 1),
+                                blockLens: bLens
+                            };
+                        });
+
+                        let rows = params.map((p, i) => buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[i]));
+                        let curEval = evaluateSchedule(rows);
+                        if (curEval.hardPen < bestHard || (curEval.hardPen === bestHard && curEval.total < bestTotal)) {
+                            bestHard = curEval.hardPen;
+                            bestTotal = curEval.total;
+                            bestRows = rows.map(r => r.slice());
+                        }
+
+                        for (let step = 0; step < STEPS_PER_RESTART; step++) {
+                            const temp = 500.0 * Math.pow(0.002, step / STEPS_PER_RESTART);
+                            const idx = Math.floor(Math.random() * nPool);
+                            const p = params[idx];
+
+                            const oldMode = p.initMode;
+                            const oldShift = p.initShiftIdx;
+                            const oldRem = p.initRem;
+                            const oldLens = p.blockLens.slice();
+
+                            const move = p.fixedInit ? 2 : Math.floor(Math.random() * 3);
+                            if (move === 0) {
+                                p.initMode = Math.random() < 0.75 ? 0 : 1;
+                                p.initRem = p.initMode === 0
+                                    ? (1 + Math.floor(Math.random() * maxWorkLen))
+                                    : (1 + Math.floor(Math.random() * 2));
+                            } else if (move === 1) {
+                                p.initShiftIdx = Math.floor(Math.random() * 3);
+                            } else {
+                                const bIdx = Math.floor(Math.random() * p.blockLens.length);
+                                // Prefer 4 & 5 day blocks; allow 3-day block mostly when needed to fix hard violations
+                                if (maxWorkLen >= 4 && ((curEval.hardPen > 0 && Math.random() < 0.15) || Math.random() < 0.04)) {
+                                    p.blockLens[bIdx] = 3;
+                                } else {
+                                    p.blockLens[bIdx] = preferredLens[Math.floor(Math.random() * preferredLens.length)];
+                                }
+                            }
+
+                            const oldRow = rows[idx];
+                            rows[idx] = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[idx]);
+                            const nextEval = evaluateSchedule(rows);
+
+                            if (nextEval.total <= curEval.total || Math.random() < Math.exp((curEval.total - nextEval.total) / temp)) {
+                                curEval = nextEval;
+                                if (nextEval.hardPen < bestHard || (nextEval.hardPen === bestHard && nextEval.total < bestTotal)) {
+                                    bestHard = nextEval.hardPen;
+                                    bestTotal = nextEval.total;
+                                    bestRows = rows.map(r => r.slice());
+                                }
+                            } else {
+                                p.initMode = oldMode;
+                                p.initShiftIdx = oldShift;
+                                p.initRem = oldRem;
+                                p.blockLens = oldLens;
+                                rows[idx] = oldRow;
+                            }
                         }
                     }
 
