@@ -1348,12 +1348,24 @@
                 if (deptInp && document.activeElement !== deptInp) deptInp.value = state.departmentTitle;
             }
 
+            function normalizeMonthRecord(rawRec, fallbackVersion) {
+                const rec = (rawRec && typeof rawRec === "object") ? rawRec : {};
+                return {
+                    version: rec.version ? String(rec.version) : (fallbackVersion || "V1"),
+                    locked: Boolean(rec.locked),
+                    counterRows: Array.isArray(rec.counterRows) ? rec.counterRows : [],
+                    assignments: (rec.assignments && typeof rec.assignments === "object") ? rec.assignments : {},
+                    syncedLeaves: (rec.syncedLeaves && typeof rec.syncedLeaves === "object") ? rec.syncedLeaves : {},
+                    overrides: (rec.overrides && typeof rec.overrides === "object") ? rec.overrides : {}
+                };
+            }
+
             function renderAll() {
                 if (state.viewingArchive && state.viewingArchive.monthKey !== state.currentMonthKey) {
                     state.viewingArchive = null;
                 }
                 const monthRec = (state.viewingArchive && state.viewingArchive.monthRecord)
-                    ? state.viewingArchive.monthRecord
+                    ? normalizeMonthRecord(state.viewingArchive.monthRecord, state.viewingArchive.version)
                     : ensureMonthRecord(state.currentMonthKey);
                 renderTopControls(monthRec);
                 syncDimensionInputs();
@@ -1998,7 +2010,10 @@
                     // Render clean read-only table so rowspan & borders align with zero gaps
                     state.showPrevWeek = false;
                     state.viewingDraft = false;
-                    renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey));
+                    const pdfMonthRec = (state.viewingArchive && state.viewingArchive.monthRecord)
+                        ? normalizeMonthRecord(state.viewingArchive.monthRecord, state.viewingArchive.version)
+                        : ensureMonthRecord(state.currentMonthKey);
+                    renderUnifiedRosterTable(pdfMonthRec);
 
                     if (scrollContainer) scrollContainer.style.overflow = "visible";
                     if (outerCard) outerCard.style.overflow = "visible";
