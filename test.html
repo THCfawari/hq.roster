@@ -1112,11 +1112,8 @@
                 if (!state.isAdmin || !publishedRef || !draftRef || !initialCloudLoaded) return;
                 if (!state.viewingDraft) { showToast("Switch to Draft mode first before publishing.", "warning"); return; }
                 const monthRec = ensureMonthRecord(state.currentMonthKey);
-                const pubVer = (publishedCache && publishedCache.months && publishedCache.months[state.currentMonthKey]) ? publishedCache.months[state.currentMonthKey].version : null;
-                if (pubVer) {
-                    const match = String(pubVer).match(/^([A-Za-z]*)(\d+)$/);
-                    monthRec.version = match ? ((match[1] || "V") + (Number(match[2]) + 1)) : "V2";
-                }
+                // Keep the exact version name set manually by the supervisor in the table header (no auto-increment)
+                monthRec.version = String(monthRec.version || "V1").trim() || "V1";
                 const payload = buildExportPayload();
                 draftCache = JSON.parse(JSON.stringify(payload));
                 publishedCache = JSON.parse(JSON.stringify(payload));
@@ -1458,12 +1455,22 @@
                     const btnCls = isViewing
                         ? "bg-indigo-700 text-white border-indigo-800 shadow-xs"
                         : "bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200";
+                    const delCls = isViewing
+                        ? "bg-indigo-800 hover:bg-rose-600 text-indigo-100 hover:text-white border-indigo-800"
+                        : "bg-indigo-50 hover:bg-rose-600 text-indigo-500 hover:text-white border-indigo-200";
                     html += `
-                        <button type="button" data-action="view-approved-version" data-version="${escapeHtml(item.version)}"
-                            title="Approved by ${escapeHtml(item.approvedBy || "-")} on ${escapeHtml(item.timeFormatted || "-")}"
-                            class="px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition cursor-pointer ${btnCls}">
-                            ${escapeHtml(item.version)}
-                        </button>
+                        <span class="inline-flex items-center rounded-lg overflow-hidden shadow-2xs">
+                            <button type="button" data-action="view-approved-version" data-version="${escapeHtml(item.version)}"
+                                title="Approved by ${escapeHtml(item.approvedBy || "-")} on ${escapeHtml(item.timeFormatted || "-")}"
+                                class="px-2.5 py-1 border text-[11px] font-extrabold transition cursor-pointer ${btnCls}">
+                                ${escapeHtml(item.version)}
+                            </button>
+                            <button type="button" data-action="delete-approved-version" data-version="${escapeHtml(item.version)}"
+                                title="Delete ${escapeHtml(item.version)} from Approved Archive"
+                                class="px-1.5 py-1 border-y border-r text-[11px] font-black transition cursor-pointer ${delCls}">
+                                ×
+                            </button>
+                        </span>
                     `;
                 });
                 if (state.viewingArchive) {
@@ -2669,6 +2676,22 @@
                         state.viewingArchive = found;
                     }
                     renderPreservingScroll();
+                }
+                else if (action === "delete-approved-version" && state.isAdmin) {
+                    const ver = actionEl.dataset.version;
+                    if (!ver || !approvedVersionsRef) return;
+                    if (!confirm("Delete approved version " + ver + " for " + formatMonthBadge(state.currentMonthKey) + "?")) return;
+                    const verKey = String(ver).replace(/[.#$\/[\]]/g, "_");
+                    approvedVersionsRef.child(state.currentMonthKey).child(verKey).remove().then(() => {
+                        if (state.viewingArchive && state.viewingArchive.version === ver) {
+                            state.viewingArchive = null;
+                            state.viewingDraft = true;
+                            if (draftCache) applyPayloadToState(draftCache);
+                            renderPreservingScroll();
+                        }
+                        logAuditEvent("Deleted approved version " + formatMonthBadge(state.currentMonthKey) + " (" + ver + ")");
+                        showToast("Deleted approved version " + ver + ".", "success");
+                    }).catch(() => showToast("Failed to delete version. Check Firebase Rules.", "error"));
                 }
                 else if (action === "exit-approved-archive" && state.isAdmin) {
                     state.viewingArchive = null;
