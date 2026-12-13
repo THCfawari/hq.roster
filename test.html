@@ -918,6 +918,49 @@
                 return days;
             }
 
+            function getPreviousMonthSource(prevKey) {
+                const hasAssignments = (rec) => Boolean(rec && rec.assignments && Object.keys(rec.assignments).length > 0);
+
+                // 1. Latest Approved Version (highest V number, or latest approvedAt) from approved_versions
+                const mVersions = (state.approvedVersionsMap && state.approvedVersionsMap[prevKey]) || null;
+                if (mVersions && typeof mVersions === "object") {
+                    const sorted = Object.values(mVersions)
+                        .filter(item => item && item.monthRecord && hasAssignments(item.monthRecord))
+                        .sort((a, b) => {
+                            const na = Number(String(a.version || "").replace(/\D+/g, "")) || 0;
+                            const nb = Number(String(b.version || "").replace(/\D+/g, "")) || 0;
+                            return na !== nb ? na - nb : ((a.approvedAt || 0) - (b.approvedAt || 0));
+                        });
+                    if (sorted.length > 0) {
+                        const latest = sorted[sorted.length - 1];
+                        return {
+                            record: normalizeMonthRecord(latest.monthRecord, latest.version),
+                            sourceLabel: String(latest.version || "V1")
+                        };
+                    }
+                }
+
+                // 2. Fallback: Official Published version for prevKey
+                const pubPrev = (publishedCache && publishedCache.months) ? publishedCache.months[prevKey] : null;
+                if (hasAssignments(pubPrev)) {
+                    return {
+                        record: normalizeMonthRecord(pubPrev, pubPrev.version || "Published"),
+                        sourceLabel: pubPrev.version ? String(pubPrev.version) : "Published"
+                    };
+                }
+
+                // 3. Fallback: Draft version for prevKey
+                const draftPrev = state.months[prevKey];
+                if (hasAssignments(draftPrev)) {
+                    return {
+                        record: normalizeMonthRecord(draftPrev, draftPrev.version || "Draft"),
+                        sourceLabel: "Draft"
+                    };
+                }
+
+                return { record: { assignments: {} }, sourceLabel: "" };
+            }
+
             function getPrevMonthLast7Days(monthKey) {
                 const { year, monthIndex } = parseMonthKey(monthKey);
                 const prevDate = new Date(year, monthIndex - 1, 1);
@@ -927,13 +970,15 @@
                 if (prevKey < "2026-12") return null;
 
                 const prevDaysCount = new Date(prevYear, prevMonthIdx + 1, 0).getDate();
-                const prevRec = state.months[prevKey] || { assignments: {} };
+                const prevSource = getPreviousMonthSource(prevKey);
+                const prevRec = prevSource.record || { assignments: {} };
                 const days = [];
                 for (let d = prevDaysCount - 6; d <= prevDaysCount; d++) {
                     const dow = new Date(prevYear, prevMonthIdx, d).getDay();
                     days.push({ day: d, abbr: DAYS_TWO_LETTER[dow], isWeekend: WEEKEND_DAYS.includes(dow) });
                 }
-                return { prevKey: prevKey, prevLabel: formatMonthBadge(prevKey), days: days, assignments: prevRec.assignments || {} };
+                const labelSuffix = prevSource.sourceLabel ? (" " + prevSource.sourceLabel) : "";
+                return { prevKey: prevKey, prevLabel: formatMonthBadge(prevKey) + labelSuffix, days: days, assignments: prevRec.assignments || {} };
             }
 
             function populateMonthSelectDropdown(selectedYear) {
@@ -1195,7 +1240,7 @@
                 const prevDate = new Date(year, monthIndex - 1, 1);
                 const prevKey = prevDate.getFullYear() + "-" + String(prevDate.getMonth() + 1).padStart(2, "0");
                 const prevDaysCount = new Date(year, monthIndex, 0).getDate();
-                const prevRec = state.months[prevKey] || { assignments: {} };
+                const prevRec = getPreviousMonthSource(prevKey).record || { assignments: {} };
 
                 const alerts = [], flags = {};
                 const ensureFlag = (ck) => { if (!flags[ck]) flags[ck] = { fatigue: false, conflict: false, overridden: false }; return flags[ck]; };
@@ -2215,58 +2260,105 @@
                     return { hasHistory: false };
                 }
 
-                const lastCode = prevAssign[String(prevDaysCount)] || "";
+                // Helper: scan backwards from a given day to find the last A/B/C rotation shift
+                const findLastRotationShift = (fromDay) => {
+                    for (let d = fromDay; d >= 1; d--) {
+                        const c = String(prevAssign[String(d)] || "").trim().toUpperCase();
+                        if (ROTATION_ORDER_ACBA.includes(c)) return c;
+                    }
+                    return null;
+                };
+
+                const lastCode = String(prevAssign[String(prevDaysCount)] || "").trim().toUpperCase();
+
+                // Case 1: Ended previous month on an active shift (A, B, C, or D)
                 if (ACTIVE_SHIFT_CODES.includes(lastCode)) {
                     let streak = 0;
                     for (let d = prevDaysCount; d >= 1; d--) {
-                        if (prevAssign[String(d)] === lastCode) streak++;
+                        const c = String(prevAssign[String(d)] || "").trim().toUpperCase();
+                        if (c === lastCode) streak++;
                         else break;
                     }
-                    const rotShift = ROTATION_ORDER_ACBA.includes(lastCode) ? lastCode : "A";
+                    const rotShift = ROTATION_ORDER_ACBA.includes(lastCode) ? lastCode : (findLastRotationShift(prevDaysCount) || "A");
                     const rotIdx = ROTATION_ORDER_ACBA.indexOf(rotShift);
                     if (streak >= maxWorkLen) {
                         return {
                             hasHistory: true,
-                            initMode: 1, // REST
+                            initMode: 1, // Finished work block -> start 2-day REST
                             initShiftIdx: (rotIdx + 1) % 3,
                             initRem: 2
                         };
                     }
                     return {
                         hasHistory: true,
-                        initMode: 0, // WORK
+                        initMode: 0, // Mid-block -> continue exact same shift to finish block
                         initShiftIdx: rotIdx,
                         initRem: Math.max(1, maxWorkLen - streak)
                     };
-                } else {
+                }
+
+                // Case 2: Ended previous month on empty/OFF day(s)
+                if (!lastCode) {
                     let restStreak = 0;
-                    let shiftBeforeRest = null;
                     for (let d = prevDaysCount; d >= 1; d--) {
-                        const c = prevAssign[String(d)] || "";
-                        if (!c) {
-                            restStreak++;
-                        } else {
-                            if (ROTATION_ORDER_ACBA.includes(c)) shiftBeforeRest = c;
-                            break;
-                        }
+                        const c = String(prevAssign[String(d)] || "").trim().toUpperCase();
+                        if (!c) restStreak++;
+                        else break;
                     }
-                    const nextSh = shiftBeforeRest ? getNextRotationShift(shiftBeforeRest) : "A";
+                    const lastRotShift = findLastRotationShift(prevDaysCount - restStreak);
+                    const nextSh = lastRotShift ? getNextRotationShift(lastRotShift) : "A";
                     const nextIdx = ROTATION_ORDER_ACBA.indexOf(nextSh);
                     if (restStreak >= 2) {
                         return {
                             hasHistory: true,
-                            initMode: 0, // Ready to start WORK on nextSh
+                            initMode: 0, // Completed 2+ rest days -> start next rotation shift on Day 1
                             initShiftIdx: nextIdx,
                             initRem: maxWorkLen
                         };
                     }
                     return {
                         hasHistory: true,
-                        initMode: 1, // Finish remaining 1 day of REST
+                        initMode: 1, // Had 1 rest day -> finish 2nd rest day on Day 1, then start next shift
                         initShiftIdx: nextIdx,
                         initRem: Math.max(1, 2 - restStreak)
                     };
                 }
+
+                // Case 3: Ended previous month on a non-shift code (V, S, E, CD, T, O, MT, SW)
+                const lastRotShift = findLastRotationShift(prevDaysCount);
+                const nextSh = lastRotShift ? getNextRotationShift(lastRotShift) : "A";
+                const nextIdx = ROTATION_ORDER_ACBA.indexOf(nextSh);
+                const LEAVE_OFF_CODES = ["V", "S", "E", "CD"];
+                if (LEAVE_OFF_CODES.includes(lastCode)) {
+                    // Returning from leave/off-duty -> ready to start next rotation shift on Day 1
+                    return {
+                        hasHistory: true,
+                        initMode: 0,
+                        initShiftIdx: nextIdx,
+                        initRem: maxWorkLen
+                    };
+                }
+                // Duty non-shift codes (T, O, MT, SW): count consecutive duty days at end of month
+                let dutyStreak = 0;
+                for (let d = prevDaysCount; d >= 1; d--) {
+                    const c = String(prevAssign[String(d)] || "").trim().toUpperCase();
+                    if (c && !LEAVE_OFF_CODES.includes(c)) dutyStreak++;
+                    else break;
+                }
+                if (dutyStreak >= maxWorkLen) {
+                    return {
+                        hasHistory: true,
+                        initMode: 1, // Finished duty streak -> 2-day REST
+                        initShiftIdx: nextIdx,
+                        initRem: 2
+                    };
+                }
+                return {
+                    hasHistory: true,
+                    initMode: 0,
+                    initShiftIdx: nextIdx,
+                    initRem: Math.max(1, maxWorkLen - dutyStreak)
+                };
             }
 
             // Build a 100% pure block-level schedule for one employee:
@@ -2359,7 +2451,9 @@
                     const prevDate = new Date(year, monthIndex - 1, 1);
                     const prevKey = prevDate.getFullYear() + "-" + String(prevDate.getMonth() + 1).padStart(2, "0");
                     const prevDaysCount = new Date(year, monthIndex, 0).getDate();
-                    const prevRec = state.months[prevKey] || { assignments: {} };
+                    const prevSource = getPreviousMonthSource(prevKey);
+                    const prevRec = prevSource.record || { assignments: {} };
+                    const prevSourceNote = prevSource.sourceLabel ? (" | Continued from " + formatMonthBadge(prevKey) + " " + prevSource.sourceLabel) : "";
 
                     // Precompute fixed/manual staff counts per day (non-pool employees)
                     const fixedCounts = Array.from({ length: totalDays }, () => ({ A: 0, B: 0, C: 0 }));
@@ -2554,11 +2648,11 @@
 
                     closeModal("autoGenModal");
                     renderPreservingScroll();
-                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (Pure Block Optimizer, A:2-3, B:2-3, C:1-2)");
+                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + " (Pure Block Optimizer, A:2-3, B:2-3, C:1-2)" + prevSourceNote);
                     showToast(
-                        bestHard === 0
+                        (bestHard === 0
                             ? "Auto-generated clean roster (0 rule violations)!"
-                            : "Auto-generated clean block roster for " + poolIds.size + " staff!",
+                            : "Auto-generated clean block roster for " + poolIds.size + " staff!") + prevSourceNote,
                         "success"
                     );
                 });
@@ -3026,7 +3120,7 @@
                     if (state.isAdmin) {
                         approvedVersionsRef.on("value", function (snap) {
                             state.approvedVersionsMap = snap.val() || {};
-                            renderApprovedVersionsBar();
+                            renderPreservingScroll();
                         }, function () {});
 
                         draftRef.on("value", function (snap) {
