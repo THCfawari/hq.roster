@@ -749,23 +749,49 @@
             </div>
 
             <div class="space-y-2">
-                <div class="font-extrabold text-slate-800">Minimum Daily Coverage per Shift (Includes Manual/Supervisor Shifts)</div>
-                <div class="grid grid-cols-4 gap-2">
-                    <div class="bg-amber-50/70 p-2 rounded-xl border border-amber-200 text-center">
-                        <label for="autoGenMinA" class="block font-black text-slate-900 mb-1">Shift A</label>
-                        <input type="number" id="autoGenMinA" min="0" max="20" value="2" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-center font-black bg-white">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <span class="font-extrabold text-slate-800">Daily Coverage Limits per Shift (Includes Manual/Supervisor Shifts)</span>
+                    <span class="text-[10px] font-bold text-slate-500">Leave Max empty for Auto</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div class="bg-amber-50/70 p-2.5 rounded-xl border border-amber-200 space-y-1.5">
+                        <div class="font-black text-slate-900 text-center">Shift A</div>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <div>
+                                <label for="autoGenMinA" class="block text-[10px] font-extrabold text-slate-600 text-center mb-0.5">Min</label>
+                                <input type="number" id="autoGenMinA" min="0" max="20" value="2" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-center font-black bg-white">
+                            </div>
+                            <div>
+                                <label for="autoGenMaxA" class="block text-[10px] font-extrabold text-slate-600 text-center mb-0.5">Max</label>
+                                <input type="number" id="autoGenMaxA" min="0" max="20" placeholder="Auto" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-center font-black bg-white placeholder:font-semibold placeholder:text-slate-400">
+                            </div>
+                        </div>
                     </div>
-                    <div class="bg-sky-50/70 p-2 rounded-xl border border-sky-200 text-center">
-                        <label for="autoGenMinB" class="block font-black text-slate-900 mb-1">Shift B</label>
-                        <input type="number" id="autoGenMinB" min="0" max="20" value="2" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-center font-black bg-white">
+                    <div class="bg-sky-50/70 p-2.5 rounded-xl border border-sky-200 space-y-1.5">
+                        <div class="font-black text-slate-900 text-center">Shift B</div>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <div>
+                                <label for="autoGenMinB" class="block text-[10px] font-extrabold text-slate-600 text-center mb-0.5">Min</label>
+                                <input type="number" id="autoGenMinB" min="0" max="20" value="2" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-center font-black bg-white">
+                            </div>
+                            <div>
+                                <label for="autoGenMaxB" class="block text-[10px] font-extrabold text-slate-600 text-center mb-0.5">Max</label>
+                                <input type="number" id="autoGenMaxB" min="0" max="20" placeholder="Auto" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-center font-black bg-white placeholder:font-semibold placeholder:text-slate-400">
+                            </div>
+                        </div>
                     </div>
-                    <div class="bg-slate-100 p-2 rounded-xl border border-slate-300 text-center">
-                        <label for="autoGenMinC" class="block font-black text-slate-900 mb-1">Shift C</label>
-                        <input type="number" id="autoGenMinC" min="0" max="20" value="2" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-center font-black bg-white">
-                    </div>
-                    <div class="bg-orange-50/70 p-2 rounded-xl border border-orange-200 text-center">
-                        <label for="autoGenMinD" class="block font-black text-slate-900 mb-1">Shift D</label>
-                        <input type="number" id="autoGenMinD" min="0" max="20" value="0" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-center font-black bg-white">
+                    <div class="bg-slate-100 p-2.5 rounded-xl border border-slate-300 space-y-1.5">
+                        <div class="font-black text-slate-900 text-center">Shift C</div>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <div>
+                                <label for="autoGenMinC" class="block text-[10px] font-extrabold text-slate-600 text-center mb-0.5">Min</label>
+                                <input type="number" id="autoGenMinC" min="0" max="20" value="1" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-center font-black bg-white">
+                            </div>
+                            <div>
+                                <label for="autoGenMaxC" class="block text-[10px] font-extrabold text-slate-600 text-center mb-0.5">Max</label>
+                                <input type="number" id="autoGenMaxC" min="0" max="20" placeholder="Auto" class="w-full px-2 py-1 rounded-lg border border-slate-300 text-center font-black bg-white placeholder:font-semibold placeholder:text-slate-400">
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -860,6 +886,7 @@
                 employees: createDefaultEmployees(12),
                 codes: JSON.parse(JSON.stringify(DEFAULT_CODES)),
                 separationRules: [],
+                autoGenSettings: { minA: 2, maxA: "", minB: 2, maxB: "", minC: 1, maxC: "", cycleMode: "5+2" },
                 months: {}
             };
 
@@ -1069,6 +1096,19 @@
                     });
                 }
                 state.separationRules = Array.isArray(data.separationRules) ? data.separationRules : [];
+                if (data.autoGenSettings && typeof data.autoGenSettings === "object") {
+                    const ag = data.autoGenSettings;
+                    const parseOptMax = (v) => (v === "" || v === null || v === undefined) ? "" : clampNumber(v, 0, 20, "");
+                    state.autoGenSettings = {
+                        minA: clampNumber(ag.minA, 0, 20, 2),
+                        maxA: parseOptMax(ag.maxA),
+                        minB: clampNumber(ag.minB, 0, 20, 2),
+                        maxB: parseOptMax(ag.maxB),
+                        minC: clampNumber(ag.minC, 0, 20, 1),
+                        maxC: parseOptMax(ag.maxC),
+                        cycleMode: ["5+2", "4+2", "3+2", "auto"].includes(ag.cycleMode) ? ag.cycleMode : "5+2"
+                    };
+                }
                 if (data.months && typeof data.months === "object") {
                     const normalizedMonths = {};
                     Object.keys(data.months).forEach(mKey => {
@@ -1103,6 +1143,7 @@
                     employees: state.employees.map(emp => ({ id: emp.id, name: emp.name, username: emp.username || "" })),
                     codes: state.codes.map(c => ({ code: c.code, label: c.label, color: c.color, textColor: resolveCodeTextColor(c), pattern: c.pattern || "solid", core: CORE_COUNTER_CODES.includes(c.code) })),
                     separationRules: state.separationRules || [],
+                    autoGenSettings: state.autoGenSettings || { minA: 2, maxA: "", minB: 2, maxB: "", minC: 1, maxC: "", cycleMode: "5+2" },
                     months: state.months,
                     updatedBy: currentUsername,
                     updatedAt: Date.now()
@@ -2225,6 +2266,15 @@
             function openAutoGenModal() {
                 const container = document.getElementById("autoGenStaffListContainer");
                 if (!container) return;
+                const ag = state.autoGenSettings || { minA: 2, maxA: "", minB: 2, maxB: "", minC: 1, maxC: "", cycleMode: "5+2" };
+                const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = (val === null || val === undefined) ? "" : String(val); };
+                setVal("autoGenMinA", ag.minA);
+                setVal("autoGenMaxA", ag.maxA);
+                setVal("autoGenMinB", ag.minB);
+                setVal("autoGenMaxB", ag.maxB);
+                setVal("autoGenMinC", ag.minC);
+                setVal("autoGenMaxC", ag.maxC);
+                setVal("autoGenCycleSelect", ag.cycleMode || "5+2");
                 container.innerHTML = state.employees.map(emp => {
                     const isSupName = ADMIN_SUPERVISORS.some(s =>
                         (emp.username && emp.username.toLowerCase() === s) ||
@@ -2429,17 +2479,36 @@
                 const minA = clampNumber(document.getElementById("autoGenMinA").value, 0, 20, 2);
                 const minB = clampNumber(document.getElementById("autoGenMinB").value, 0, 20, 2);
                 const minC = clampNumber(document.getElementById("autoGenMinC").value, 0, 20, 1);
+                const rawMaxA = String(document.getElementById("autoGenMaxA").value || "").trim();
+                const rawMaxB = String(document.getElementById("autoGenMaxB").value || "").trim();
+                const rawMaxC = String(document.getElementById("autoGenMaxC").value || "").trim();
                 const cycleMode = document.getElementById("autoGenCycleSelect").value || "5+2";
                 const clearPoolFirst = Boolean(document.getElementById("autoGenClearPoolCheckbox").checked);
 
                 const maxWorkLen = cycleMode === "3+2" ? 3 : (cycleMode === "4+2" ? 4 : 5);
 
-                // Dynamic caps scaled to actual staff count so 4-5 day blocks are NEVER squeezed into 3-day blocks
+                // Dynamic caps used only when Max input is left blank
                 const workRatio = maxWorkLen / (maxWorkLen + 2);
                 const expectedActive = poolIds.size * workRatio;
-                const capA = Math.max(minA + 1, Math.ceil(expectedActive * 0.36) + 1);
-                const capB = Math.max(minB + 1, Math.ceil(expectedActive * 0.36) + 1);
-                const capC = Math.max(minC + 1, Math.ceil(expectedActive * 0.32) + 1);
+                const autoCapA = Math.max(minA + 1, Math.ceil(expectedActive * 0.36) + 1);
+                const autoCapB = Math.max(minB + 1, Math.ceil(expectedActive * 0.36) + 1);
+                const autoCapC = Math.max(minC + 1, Math.ceil(expectedActive * 0.32) + 1);
+
+                const capA = rawMaxA !== "" ? Math.max(minA, clampNumber(rawMaxA, 0, 20, autoCapA)) : autoCapA;
+                const capB = rawMaxB !== "" ? Math.max(minB, clampNumber(rawMaxB, 0, 20, autoCapB)) : autoCapB;
+                const capC = rawMaxC !== "" ? Math.max(minC, clampNumber(rawMaxC, 0, 20, autoCapC)) : autoCapC;
+
+                // Persist user's manual Min/Max limits into state (saved to Firebase)
+                state.autoGenSettings = {
+                    minA: minA,
+                    maxA: rawMaxA !== "" ? capA : "",
+                    minB: minB,
+                    maxB: rawMaxB !== "" ? capB : "",
+                    minC: minC,
+                    maxC: rawMaxC !== "" ? capC : "",
+                    cycleMode: cycleMode
+                };
+
                 const SHIFT_MINS = { A: minA, B: minB, C: minC };
                 const SHIFT_CAPS = { A: capA, B: capB, C: capC };
 
@@ -2515,10 +2584,10 @@
                             if (cC < SHIFT_MINS.C) hardPen += 1500 * (SHIFT_MINS.C - cC);
                             if (cC > SHIFT_CAPS.C) hardPen += 1500 * (cC - SHIFT_CAPS.C);
 
-                            // Slight preference for 3 on A/B and 2 on C when within valid bounds
-                            if (cA < 3) softPen += 2;
-                            if (cB < 3) softPen += 2;
-                            if (cC < 2) softPen += 1;
+                            // Slight preference to balance up toward shift caps when within valid bounds
+                            if (cA < SHIFT_CAPS.A) softPen += 2;
+                            if (cB < SHIFT_CAPS.B) softPen += 2;
+                            if (cC < SHIFT_CAPS.C) softPen += 1;
                         }
                         for (let p = 0; p < sepPairs.length; p++) {
                             const [i1, i2] = sepPairs[p];
