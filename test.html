@@ -427,6 +427,10 @@
                                 class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-rose-50 text-rose-700 border border-slate-300 hover:border-rose-200 transition cursor-pointer">
                                 Clear Month
                             </button>
+                            <button type="button" data-action="reset-test-db" id="resetTestDbBtn"
+                                class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-rose-600 hover:bg-rose-700 text-white shadow-2xs transition cursor-pointer">
+                                🧹 Reset Test DB
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -2779,6 +2783,27 @@
                 else if (action === "autogen-select-all") document.querySelectorAll(".autogen-emp-checkbox").forEach(cb => { cb.checked = true; });
                 else if (action === "autogen-none") document.querySelectorAll(".autogen-emp-checkbox").forEach(cb => { cb.checked = false; });
                 else if (action === "run-autogen-roster" && canEditCurrentView()) runAutoGenerateRoster();
+                else if (action === "reset-test-db" && state.isAdmin && DB_BASE_PATH === "monthly_roster_occ_thc_test") {
+                    if (!confirm("Reset entire TEST database to completely fresh & empty (Employee 1–12, no shifts, no approved versions)?")) return;
+                    dbInstance.ref(DB_BASE_PATH).remove().then(() => {
+                        draftCache = null;
+                        publishedCache = null;
+                        state.viewingArchive = null;
+                        state.viewingDraft = true;
+                        state.approvedVersionsMap = {};
+                        state.departmentTitle = "OCC / THC HQ (TEST)";
+                        state.dimensions = { ...DEFAULT_DIMENSIONS };
+                        state.employees = createDefaultEmployees(12);
+                        state.codes = JSON.parse(JSON.stringify(DEFAULT_CODES));
+                        state.separationRules = [];
+                        state.months = {};
+                        undoStack = [];
+                        redoStack = [];
+                        updateUndoRedoButtons();
+                        renderAll();
+                        showToast("Test database wiped! Everything is fresh & empty.", "success");
+                    }).catch(() => showToast("Reset failed. Check Firebase Rules.", "error"));
+                }
                 else if (action === "export-csv") exportMonthlyCSV();
             });
 
@@ -2981,17 +3006,6 @@
                                     applyPayloadToState(draftCache);
                                     renderPreservingScroll();
                                 }
-                            } else if (DB_BASE_PATH === "monthly_roster_occ_thc_test") {
-                                // Auto-clone initial staff/codes/months from production HQ once for testing if test node is empty
-                                dbInstance.ref("monthly_roster_occ_thc/draft").once("value").then(function (prodSnap) {
-                                    const prodData = prodSnap.val();
-                                    if (prodData) {
-                                        draftCache = prodData;
-                                        applyPayloadToState(prodData);
-                                        renderPreservingScroll();
-                                        draftRef.set(prodData).catch(() => {});
-                                    }
-                                }).catch(() => {});
                             }
                         }, function (err) {
                             initialCloudLoaded = true;
