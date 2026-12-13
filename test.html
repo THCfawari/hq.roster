@@ -129,8 +129,8 @@
             .roster-grid { border-collapse: separate !important; border-spacing: 0 !important; border-top: 1.5px solid #000000 !important; border-left: 1.5px solid #000000 !important; }
             .roster-grid th, .roster-grid td { border-top: none !important; border-left: none !important; border-right: 1.5px solid #000000 !important; border-bottom: 1.5px solid #000000 !important; }
         }
-/* إظهار أرقام العدادات السفلية وإلغاء أي إخفاء CSS */
-        #unifiedRosterWrapper tr:nth-child(n+12) td:not(:first-child) {
+/* إظهار أرقام العدادات السفلية فقط دون التأثير على صفوف الموظفين مهما زاد عددهم */
+        #unifiedRosterWrapper tr.counter-summary-row td:not(:first-child) {
             font-size: 12px !important;
             line-height: 28px !important;
             color: #000000 !important;
@@ -353,6 +353,7 @@
                                 ✨ Auto-Gen
                             </button>
                         </div>
+                        <div id="approvedVersionsBar" class="hidden pt-1.5 border-t border-slate-100 flex items-center gap-1.5 flex-wrap text-xs"></div>
                     </div>
 
                     <!-- Group 2: Data Insights -->
@@ -849,6 +850,8 @@
                 searchQuery: "",
                 isAdmin: false,
                 viewingDraft: true,
+                viewingArchive: null,
+                approvedVersionsMap: {},
                 showPrevWeek: true,
                 arrangeStaffMode: false,
                 activeBrush: "A",
@@ -861,7 +864,7 @@
             };
 
             let currentAuthUser = null, currentUsername = "", dbInstance = null, authInstance = null;
-            let publishedRef = null, draftRef = null, publishedCache = null, draftCache = null;
+            let publishedRef = null, draftRef = null, approvedVersionsRef = null, publishedCache = null, draftCache = null;
             // Safety guard: blocks ANY write to Firebase until initial cloud data resolves
             let initialCloudLoaded = false;
             let undoStack = [], redoStack = [], isPainting = false, paintOp = "apply", paintVisited = new Set(), persistDimTimer = null;
@@ -970,7 +973,7 @@
                 return state.codes.find(c => c.code === codeStr) || { code: codeStr, label: codeStr, color: "#e2e8f0", textColor: "#000000", pattern: "solid", core: false };
             }
 
-            function canEditCurrentView() { return state.isAdmin && state.viewingDraft; }
+            function canEditCurrentView() { return state.isAdmin && state.viewingDraft && !state.viewingArchive; }
 
             function updateStatusBadge(mode) {
                 const badge = document.getElementById("cloudStatusBadge"), dot = document.getElementById("cloudStatusDot"), text = document.getElementById("cloudStatusText");
@@ -1114,6 +1117,23 @@
                 draftCache = JSON.parse(JSON.stringify(payload));
                 publishedCache = JSON.parse(JSON.stringify(payload));
                 createCloudBackupSnapshot("Published " + formatMonthBadge(state.currentMonthKey) + " (" + monthRec.version + ")");
+                if (approvedVersionsRef) {
+                    const verKey = String(monthRec.version || "V1").replace(/[.#$\/[\]]/g, "_");
+                    const nowTs = Date.now();
+                    const approvedSnap = {
+                        monthKey: state.currentMonthKey,
+                        monthLabel: formatMonthBadge(state.currentMonthKey),
+                        version: monthRec.version || "V1",
+                        approvedBy: currentUsername,
+                        approvedAt: nowTs,
+                        timeFormatted: new Date(nowTs).toLocaleString("en-GB"),
+                        departmentTitle: state.departmentTitle,
+                        employees: payload.employees,
+                        codes: payload.codes,
+                        monthRecord: JSON.parse(JSON.stringify(monthRec))
+                    };
+                    approvedVersionsRef.child(state.currentMonthKey).child(verKey).set(approvedSnap).catch(() => {});
+                }
                 draftRef.set(payload);
                 publishedRef.set(payload).then(() => {
                     renderPreservingScroll();
@@ -1325,7 +1345,12 @@
             }
 
             function renderAll() {
-                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                if (state.viewingArchive && state.viewingArchive.monthKey !== state.currentMonthKey) {
+                    state.viewingArchive = null;
+                }
+                const monthRec = (state.viewingArchive && state.viewingArchive.monthRecord)
+                    ? state.viewingArchive.monthRecord
+                    : ensureMonthRecord(state.currentMonthKey);
                 renderTopControls(monthRec);
                 syncDimensionInputs();
                 renderAdminBrushPalette();
@@ -1342,7 +1367,11 @@
                 const pubBadge = document.getElementById("publishStateBadge");
                 const toggleDraftPubBtn = document.getElementById("toggleDraftPubBtn");
                 if (pubBadge) {
-                    if (state.isAdmin && state.viewingDraft) {
+                    if (state.viewingArchive) {
+                        pubBadge.textContent = "📁 Approved Archive: " + state.viewingArchive.version + " (Read-Only)";
+                        pubBadge.className = "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-indigo-50 text-indigo-800 border border-indigo-300";
+                        if (toggleDraftPubBtn) toggleDraftPubBtn.textContent = "✏️ Back to Draft";
+                    } else if (state.isAdmin && state.viewingDraft) {
                         pubBadge.textContent = "🟡 Draft Mode";
                         pubBadge.className = "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-300";
                         if (toggleDraftPubBtn) toggleDraftPubBtn.textContent = "👁 View Published";
@@ -1352,6 +1381,7 @@
                         if (toggleDraftPubBtn) toggleDraftPubBtn.textContent = "✏️ Back to Draft";
                     }
                 }
+                renderApprovedVersionsBar();
 
                 const lockedBadge = document.getElementById("monthLockedBadge");
                 if (lockedBadge) lockedBadge.classList.toggle("hidden", !monthRec.locked);
@@ -1373,7 +1403,7 @@
 
                 if (state.isAdmin) {
                     adminHeader.classList.remove("hidden");
-                    adminToolbar.classList.toggle("hidden", !state.viewingDraft);
+                    adminToolbar.classList.toggle("hidden", !state.viewingDraft || Boolean(state.viewingArchive));
                     if (lockMonthBtn) lockMonthBtn.textContent = monthRec.locked ? "Unlock Month" : "Lock Month";
                     if (togglePrevBtn) {
                         const prevData = getPrevMonthLast7Days(state.currentMonthKey);
@@ -1388,6 +1418,51 @@
                     adminHeader.classList.add("hidden");
                     adminToolbar.classList.add("hidden");
                 }
+            }
+
+            function renderApprovedVersionsBar() {
+                const bar = document.getElementById("approvedVersionsBar");
+                if (!bar) return;
+                if (!state.isAdmin) { bar.classList.add("hidden"); return; }
+                const monthVersions = state.approvedVersionsMap[state.currentMonthKey] || {};
+                const list = Object.values(monthVersions).sort((a, b) => {
+                    const na = Number(String(a.version || "").replace(/\D+/g, "")) || 0;
+                    const nb = Number(String(b.version || "").replace(/\D+/g, "")) || 0;
+                    return na !== nb ? na - nb : ((a.approvedAt || 0) - (b.approvedAt || 0));
+                });
+                if (list.length === 0) {
+                    bar.classList.add("hidden");
+                    return;
+                }
+                bar.classList.remove("hidden");
+                const activeVer = state.viewingArchive ? state.viewingArchive.version : null;
+                let html = `<span class="text-[11px] font-extrabold text-slate-600 mr-1">📚 Approved (${escapeHtml(formatMonthBadge(state.currentMonthKey))}):</span>`;
+                list.forEach(item => {
+                    const isViewing = activeVer === item.version;
+                    const btnCls = isViewing
+                        ? "bg-indigo-700 text-white border-indigo-800 shadow-xs"
+                        : "bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200";
+                    html += `
+                        <button type="button" data-action="view-approved-version" data-version="${escapeHtml(item.version)}"
+                            title="Approved by ${escapeHtml(item.approvedBy || "-")} on ${escapeHtml(item.timeFormatted || "-")}"
+                            class="px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition cursor-pointer ${btnCls}">
+                            ${escapeHtml(item.version)}
+                        </button>
+                    `;
+                });
+                if (state.viewingArchive) {
+                    html += `
+                        <button type="button" data-action="restore-approved-to-draft" data-version="${escapeHtml(state.viewingArchive.version)}"
+                            class="ml-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold transition cursor-pointer">
+                            ↺ Restore ${escapeHtml(state.viewingArchive.version)} to Draft
+                        </button>
+                        <button type="button" data-action="exit-approved-archive"
+                            class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-[11px] font-extrabold transition cursor-pointer">
+                            ✕ Exit Archive
+                        </button>
+                    `;
+                }
+                bar.innerHTML = html;
             }
 
             function renderAdminBrushPalette() {
@@ -1638,7 +1713,7 @@
                     globalRowIndex++;
                 });
 
-                html += `<tr>`;
+                html += `<tr class="counter-summary-row">`;
                 html += `<td style="${empStickyStyle} height: ${rowH}px; background-color: #a3c9b8; border-right: ${BOLD_BORDER}; border-top: ${BOLD_BORDER}; border-bottom: ${BOLD_BORDER};" class="sticky-emp-col px-1.5 sm:px-2.5 text-center text-[11px] sm:text-xs font-black text-slate-950">Total Active</td>`;
                 if (prevWeekData) {
                     html += `<td colspan="${prevColsCount}" style="height: ${rowH}px; background-color: #e2e8f0; border-right: ${BOLD_BORDER}; border-top: ${BOLD_BORDER}; border-bottom: ${BOLD_BORDER};" class="text-[10px] font-extrabold text-slate-600 no-print">${escapeHtml(prevWeekData.prevLabel)} (Last 7d)</td>`;
@@ -1665,7 +1740,7 @@
                     const patCls = getPatternClass(def.pattern);
                     const crispCls = (patCls === "pattern-stripes" && txtColor.toLowerCase() === "#000000") ? "crisp-striped-text" : "";
 
-                    html += `<tr>`;
+                    html += `<tr class="counter-summary-row">`;
                     html += `
                         <td style="${empStickyStyle} height: ${rowH}px; background-color: ${escapeHtml(def.color)}; color: ${escapeHtml(txtColor)}; border-right: ${BOLD_BORDER}; vertical-align: middle; text-align: center;" class="sticky-emp-col px-1.5 sm:px-2.5 text-center ${patCls} ${crispCls}">
                             <div class="flex items-center justify-between gap-1 w-full h-full">
@@ -2550,7 +2625,52 @@
                     renderAll(); recordStaffReadReceipt();
                 } else if (action === "print-roster") handlePrintPDF();
                 else if (action === "toggle-prev-week" && state.isAdmin) { state.showPrevWeek = !state.showPrevWeek; renderPreservingScroll(); }
-                else if (action === "toggle-draft-published" && state.isAdmin) { state.viewingDraft = !state.viewingDraft; const targetData = state.viewingDraft ? draftCache : publishedCache; if (targetData) applyPayloadToState(targetData); renderPreservingScroll(); }
+                else if (action === "toggle-draft-published" && state.isAdmin) {
+                    if (state.viewingArchive) {
+                        state.viewingArchive = null;
+                        state.viewingDraft = true;
+                        if (draftCache) applyPayloadToState(draftCache);
+                        renderPreservingScroll();
+                        return;
+                    }
+                    state.viewingDraft = !state.viewingDraft;
+                    const targetData = state.viewingDraft ? draftCache : publishedCache;
+                    if (targetData) applyPayloadToState(targetData);
+                    renderPreservingScroll();
+                }
+                else if (action === "view-approved-version" && state.isAdmin) {
+                    const ver = actionEl.dataset.version;
+                    const mMap = state.approvedVersionsMap[state.currentMonthKey] || {};
+                    const found = Object.values(mMap).find(item => item.version === ver);
+                    if (!found) { showToast("Approved version not found.", "warning"); return; }
+                    if (state.viewingArchive && state.viewingArchive.version === ver) {
+                        state.viewingArchive = null;
+                        if (draftCache) applyPayloadToState(draftCache);
+                    } else {
+                        state.viewingArchive = found;
+                    }
+                    renderPreservingScroll();
+                }
+                else if (action === "exit-approved-archive" && state.isAdmin) {
+                    state.viewingArchive = null;
+                    state.viewingDraft = true;
+                    if (draftCache) applyPayloadToState(draftCache);
+                    renderPreservingScroll();
+                }
+                else if (action === "restore-approved-to-draft" && state.isAdmin) {
+                    const ver = actionEl.dataset.version;
+                    const mMap = state.approvedVersionsMap[state.currentMonthKey] || {};
+                    const found = Object.values(mMap).find(item => item.version === ver);
+                    if (!found || !found.monthRecord) return;
+                    state.viewingArchive = null;
+                    state.viewingDraft = true;
+                    if (draftCache) applyPayloadToState(draftCache);
+                    pushUndoSnapshot();
+                    state.months[state.currentMonthKey] = JSON.parse(JSON.stringify(found.monthRecord));
+                    renderPreservingScroll();
+                    persistDraft("Restored approved " + formatMonthBadge(state.currentMonthKey) + " (" + ver + ") into Draft");
+                    showToast("Restored " + ver + " into Draft!", "success");
+                }
                 else if (action === "publish-draft" && state.isAdmin) publishDraftToOfficial();
                 else if (action === "open-receipts-modal" && state.isAdmin) openReadReceiptsModal();
                 else if (action === "open-audit-modal" && state.isAdmin) openAuditLogModal();
@@ -2806,6 +2926,7 @@
                 dbInstance = firebase.database(app);
                 publishedRef = dbInstance.ref(DB_BASE_PATH + "/published");
                 draftRef = dbInstance.ref(DB_BASE_PATH + "/draft");
+                approvedVersionsRef = dbInstance.ref(DB_BASE_PATH + "/approved_versions");
 
                 dbInstance.ref(".info/connected").on("value", snap => updateStatusBadge(snap.val() ? "connected" : "offline"));
 
@@ -2840,6 +2961,11 @@
                     });
 
                     if (state.isAdmin) {
+                        approvedVersionsRef.on("value", function (snap) {
+                            state.approvedVersionsMap = snap.val() || {};
+                            renderApprovedVersionsBar();
+                        }, function () {});
+
                         draftRef.on("value", function (snap) {
                             const val = snap.val();
                             initialCloudLoaded = true;
