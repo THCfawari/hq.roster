@@ -737,9 +737,9 @@
                 <div>
                     <label class="block font-extrabold text-slate-800 mb-1">Work / Rest Block Mode</label>
                     <select id="autoGenCycleSelect" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-extrabold text-slate-900 bg-white">
-                        <option value="balanced">Balanced: A (3–5) · B (5–6) · C (5–6) + 2 Rest</option>
-                        <option value="prefer5">Prefer 5-Day: A (3–5) · B (5–6) · C (5–6) + 2 Rest</option>
-                        <option value="shortA">Short A Focus: A (3–4) · B (5–6) · C (5–6) + 2 Rest</option>
+                        <option value="balanced">Balanced (Max 5): A (3–5) · B/C (4–5) + 2 Rest</option>
+                        <option value="prefer5">Prefer 5-Day: A (3–5) · B/C (4–5) + 2 Rest</option>
+                        <option value="shortA">Short A Focus: A (3–4) · B/C (4–5) + 2 Rest</option>
                     </select>
                 </div>
                 <div>
@@ -752,8 +752,8 @@
             </div>
 
             <div class="px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200 text-[11px] font-bold text-indigo-900 flex flex-wrap items-center justify-between gap-1.5">
-                <span>Rotation: <strong>A → C → B → A</strong> · Rest: <strong>2 Days</strong></span>
-                <span>Blocks: <strong>A ≤ 5 (3–5)</strong> · <strong>B: 5–6</strong> · <strong>C: 5–6</strong> · Balanced</span>
+                <span>Rotation: <strong>A → C → B → A</strong> (same-block repeat if needed) · Rest: <strong>2 Days</strong></span>
+                <span>Strict Max: <strong>≤ 5 Consecutive Days</strong> · Blocks: <strong>A: 3–5</strong> · <strong>B/C: 4–5</strong></span>
             </div>
 
             <div class="space-y-2">
@@ -2309,10 +2309,13 @@
                 return idx === -1 ? "A" : ROTATION_ORDER_ACBA[(idx + 1) % ROTATION_ORDER_ACBA.length];
             }
 
-            // Per-shift block length bounds:
-            // - Shift A: <= 5 (3–5, or 3–4 in Short A Focus mode)
-            // - Shift B: 5–6
-            // - Shift C: 5–6
+            const MAX_CONSECUTIVE_WORK_DAYS = 5;
+            const LEAVE_OFF_CODES_SET = new Set(["V", "S", "E", "CD"]);
+
+            // Per-shift block length bounds (STRICT HARD CAP: <= 5 consecutive work days for ALL shifts!):
+            // - Shift A: 3–5 (or 3–4 in Short A Focus mode)
+            // - Shift B: 4–5
+            // - Shift C: 4–5
             function getShiftBlockBounds(shift, cycleMode) {
                 if (shift === "A") {
                     if (cycleMode === "shortA") {
@@ -2320,7 +2323,7 @@
                     }
                     return { min: 3, max: 5, allowed: [3, 4, 5], defaultLen: 5 };
                 }
-                return { min: 5, max: 6, allowed: [5, 6], defaultLen: 5 };
+                return { min: 4, max: 5, allowed: [4, 5], defaultLen: 5 };
             }
 
             function inspectPreviousMonthState(empIdStr, prevRec, prevDaysCount, cycleMode) {
@@ -2345,36 +2348,41 @@
                     let streak = 0;
                     for (let d = prevDaysCount; d >= 1; d--) {
                         const c = String(prevAssign[String(d)] || "").trim().toUpperCase();
-                        if (c === lastCode) streak++;
+                        if (c && !LEAVE_OFF_CODES_SET.has(c)) streak++;
                         else break;
                     }
                     const rotShift = ROTATION_ORDER_ACBA.includes(lastCode) ? lastCode : (findLastRotationShift(prevDaysCount) || "A");
                     const rotIdx = ROTATION_ORDER_ACBA.indexOf(rotShift);
                     const nextIdx = (rotIdx + 1) % 3;
                     const bounds = getShiftBlockBounds(rotShift, cycleMode);
+                    const hardMax = Math.min(bounds.max, MAX_CONSECUTIVE_WORK_DAYS);
 
                     const initOptions = [];
-                    if (streak >= bounds.max) {
-                        // Reached or exceeded max block length -> must start 2-day REST then rotate
-                        initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0 });
+                    if (streak >= hardMax) {
+                        // Reached or exceeded max 5 consecutive days -> MUST take 2-day REST
+                        // Preferred: rotate to nextIdx (A->C->B->A); optional: repeat same shift if work needs it
+                        initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0, isRepeat: false });
+                        initOptions.push({ initMode: 1, initShiftIdx: rotIdx, initRem: 2, prevCarryLen: 0, isRepeat: true });
                     } else {
                         if (streak >= bounds.min) {
                             // Already met min length -> may finish block cleanly and start 2-day REST
-                            initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0 });
+                            initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0, isRepeat: false });
+                            initOptions.push({ initMode: 1, initShiftIdx: rotIdx, initRem: 2, prevCarryLen: 0, isRepeat: true });
                         }
                         bounds.allowed.forEach(targetLen => {
-                            if (targetLen > streak) {
+                            if (targetLen > streak && targetLen <= hardMax) {
                                 initOptions.push({
                                     initMode: 0,
                                     initShiftIdx: rotIdx,
                                     initRem: targetLen - streak,
-                                    prevCarryLen: streak
+                                    prevCarryLen: streak,
+                                    isRepeat: false
                                 });
                             }
                         });
                     }
                     if (initOptions.length === 0) {
-                        initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0 });
+                        initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0, isRepeat: false });
                     }
                     return { hasHistory: true, initOptions };
                 }
@@ -2390,97 +2398,131 @@
                     const lastRotShift = findLastRotationShift(prevDaysCount - restStreak);
                     const nextSh = lastRotShift ? getNextRotationShift(lastRotShift) : "A";
                     const nextIdx = ROTATION_ORDER_ACBA.indexOf(nextSh);
+                    const rotIdx = lastRotShift ? ROTATION_ORDER_ACBA.indexOf(lastRotShift) : -1;
+
                     if (restStreak >= 2) {
-                        // Completed 2+ rest days -> start a full next rotation shift block on Day 1
-                        const bounds = getShiftBlockBounds(nextSh, cycleMode);
-                        return {
-                            hasHistory: true,
-                            initOptions: bounds.allowed.map(len => ({
-                                initMode: 0,
-                                initShiftIdx: nextIdx,
-                                initRem: len,
-                                prevCarryLen: 0
-                            }))
-                        };
+                        // Completed 2+ rest days -> start a full next rotation shift block (or optional repeat) on Day 1
+                        const nextBounds = getShiftBlockBounds(nextSh, cycleMode);
+                        const initOptions = nextBounds.allowed.map(len => ({
+                            initMode: 0,
+                            initShiftIdx: nextIdx,
+                            initRem: len,
+                            prevCarryLen: 0,
+                            isRepeat: false
+                        }));
+                        if (rotIdx !== -1) {
+                            const rotBounds = getShiftBlockBounds(lastRotShift, cycleMode);
+                            rotBounds.allowed.forEach(len => {
+                                initOptions.push({
+                                    initMode: 0,
+                                    initShiftIdx: rotIdx,
+                                    initRem: len,
+                                    prevCarryLen: 0,
+                                    isRepeat: true
+                                });
+                            });
+                        }
+                        return { hasHistory: true, initOptions };
                     }
-                    // Had 1 rest day -> finish 2nd rest day on Day 1, then start next shift on Day 2
-                    return {
-                        hasHistory: true,
-                        initOptions: [{ initMode: 1, initShiftIdx: nextIdx, initRem: 1, prevCarryLen: 0 }]
-                    };
+                    // Had 1 rest day -> finish 2nd rest day on Day 1, then start next shift (or optional repeat) on Day 2
+                    const initOptions = [{ initMode: 1, initShiftIdx: nextIdx, initRem: 1, prevCarryLen: 0, isRepeat: false }];
+                    if (rotIdx !== -1) {
+                        initOptions.push({ initMode: 1, initShiftIdx: rotIdx, initRem: 1, prevCarryLen: 0, isRepeat: true });
+                    }
+                    return { hasHistory: true, initOptions };
                 }
 
                 // Case 3: Ended previous month on a non-shift code (V, S, E, CD, T, O, MT, SW)
                 const lastRotShift = findLastRotationShift(prevDaysCount);
                 const nextSh = lastRotShift ? getNextRotationShift(lastRotShift) : "A";
                 const nextIdx = ROTATION_ORDER_ACBA.indexOf(nextSh);
-                const LEAVE_OFF_CODES = ["V", "S", "E", "CD"];
+                const rotIdx = lastRotShift ? ROTATION_ORDER_ACBA.indexOf(lastRotShift) : -1;
                 const nextBounds = getShiftBlockBounds(nextSh, cycleMode);
-                if (LEAVE_OFF_CODES.includes(lastCode)) {
-                    // Returning from leave/off-duty -> ready to start a full next rotation shift block on Day 1
-                    return {
-                        hasHistory: true,
-                        initOptions: nextBounds.allowed.map(len => ({
-                            initMode: 0,
-                            initShiftIdx: nextIdx,
-                            initRem: len,
-                            prevCarryLen: 0
-                        }))
-                    };
+
+                if (LEAVE_OFF_CODES_SET.has(lastCode)) {
+                    // Returning from leave/off-duty -> start a full next rotation shift block (or optional repeat) on Day 1
+                    const initOptions = nextBounds.allowed.map(len => ({
+                        initMode: 0,
+                        initShiftIdx: nextIdx,
+                        initRem: len,
+                        prevCarryLen: 0,
+                        isRepeat: false
+                    }));
+                    if (rotIdx !== -1) {
+                        const rotBounds = getShiftBlockBounds(lastRotShift, cycleMode);
+                        rotBounds.allowed.forEach(len => {
+                            initOptions.push({
+                                initMode: 0,
+                                initShiftIdx: rotIdx,
+                                initRem: len,
+                                prevCarryLen: 0,
+                                isRepeat: true
+                            });
+                        });
+                    }
+                    return { hasHistory: true, initOptions };
                 }
-                // Duty non-shift codes (T, O, MT, SW): count consecutive duty days at end of month
+
+                // Duty non-shift codes (T, O, MT, SW): strictly enforce max 5 consecutive workdays across boundary
                 let dutyStreak = 0;
                 for (let d = prevDaysCount; d >= 1; d--) {
                     const c = String(prevAssign[String(d)] || "").trim().toUpperCase();
-                    if (c && !LEAVE_OFF_CODES.includes(c)) dutyStreak++;
+                    if (c && !LEAVE_OFF_CODES_SET.has(c)) dutyStreak++;
                     else break;
                 }
+                const hardMax = Math.min(nextBounds.max, MAX_CONSECUTIVE_WORK_DAYS);
                 const initOptions = [];
-                if (dutyStreak >= nextBounds.max) {
-                    initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0 });
+                if (dutyStreak >= hardMax) {
+                    initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0, isRepeat: false });
+                    if (rotIdx !== -1) initOptions.push({ initMode: 1, initShiftIdx: rotIdx, initRem: 2, prevCarryLen: 0, isRepeat: true });
                 } else {
                     if (dutyStreak >= 3) {
-                        initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0 });
+                        initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0, isRepeat: false });
+                        if (rotIdx !== -1) initOptions.push({ initMode: 1, initShiftIdx: rotIdx, initRem: 2, prevCarryLen: 0, isRepeat: true });
                     }
                     nextBounds.allowed.forEach(targetLen => {
-                        if (targetLen > dutyStreak) {
+                        if (targetLen > dutyStreak && targetLen <= hardMax) {
                             initOptions.push({
                                 initMode: 0,
                                 initShiftIdx: nextIdx,
                                 initRem: targetLen - dutyStreak,
-                                prevCarryLen: dutyStreak
+                                prevCarryLen: dutyStreak,
+                                isRepeat: false
                             });
                         }
                     });
                 }
                 if (initOptions.length === 0) {
-                    initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0 });
+                    initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0, isRepeat: false });
                 }
                 return { hasHistory: true, initOptions };
             }
 
             // Build a 100% pure block-level schedule for one employee:
-            // - Strict A -> C -> B -> A rotation (so C -> A fatigue NEVER occurs!)
+            // - STRICT MAX 5 consecutive work days (NEVER > 5 for ANY shift!)
             // - Exact 2-day rest between every work block (never 1, 3, or 4 days!)
-            // - Strict per-shift block bounds: A <= 5 (3-5), B: 5-6, C: 5-6
-            // - Every work block has ONE pure shift code (ZERO mid-block shift jumps!)
-            function buildPureBlockRow(totalDays, initMode, initShiftIdx, initRem, blockLens, lockedDayMap, cycleMode) {
+            // - Preferred A -> C -> B -> A rotation, with optional same-block repeat (A->A, B->B, C->C) when needed
+            // - ZERO C -> A fatigue transitions and ZERO mid-block shift jumps!
+            function buildPureBlockRow(totalDays, initMode, initShiftIdx, initRem, blockLens, blockRepeats, lockedDayMap, cycleMode) {
                 const row = new Array(totalDays).fill("");
                 let d = 0;
                 let sIdx = ((initShiftIdx % 3) + 3) % 3;
                 let bPtr = 0;
+                const repArr = blockRepeats || [];
 
                 if (initMode === 0) {
                     const initShift = ROTATION_ORDER_ACBA[sIdx];
                     const initBounds = getShiftBlockBounds(initShift, cycleMode);
-                    const effInitRem = Math.max(1, Math.min(initBounds.max, initRem));
+                    const effInitRem = Math.max(1, Math.min(Math.min(initBounds.max, MAX_CONSECUTIVE_WORK_DAYS), initRem));
                     for (let k = 0; k < effInitRem && d < totalDays; k++, d++) {
                         row[d] = initShift;
                     }
                     for (let r = 0; r < 2 && d < totalDays; r++, d++) {
                         row[d] = "";
                     }
-                    sIdx = (sIdx + 1) % 3;
+                    if (!repArr[0]) {
+                        sIdx = (sIdx + 1) % 3;
+                    }
                 } else {
                     const effRest = Math.max(1, Math.min(2, initRem));
                     for (let r = 0; r < effRest && d < totalDays; r++, d++) {
@@ -2492,15 +2534,18 @@
                     const sh = ROTATION_ORDER_ACBA[sIdx];
                     const bounds = getShiftBlockBounds(sh, cycleMode);
                     const rawLen = blockLens[bPtr % blockLens.length];
-                    const blen = Math.max(bounds.min, Math.min(bounds.max, rawLen));
-                    bPtr++;
+                    const blen = Math.max(bounds.min, Math.min(Math.min(bounds.max, MAX_CONSECUTIVE_WORK_DAYS), rawLen));
                     for (let w = 0; w < blen && d < totalDays; w++, d++) {
                         row[d] = sh;
                     }
                     for (let r = 0; r < 2 && d < totalDays; r++, d++) {
                         row[d] = "";
                     }
-                    sIdx = (sIdx + 1) % 3;
+                    const repIdx = (initMode === 0 ? bPtr + 1 : bPtr) % (repArr.length || 1);
+                    if (!repArr[repIdx]) {
+                        sIdx = (sIdx + 1) % 3;
+                    }
+                    bPtr++;
                 }
 
                 // Preserve locked codes (V, S, T, O, MT, E, CD)
@@ -2546,8 +2591,15 @@
                 }
 
                 const getSlotShift = (p, bIdx) => {
-                    const firstLoopIdx = p.initMode === 0 ? (p.initShiftIdx + 1) % 3 : (p.initShiftIdx % 3);
-                    return ROTATION_ORDER_ACBA[(firstLoopIdx + bIdx) % 3];
+                    let sIdx = ((p.initShiftIdx % 3) + 3) % 3;
+                    if (p.initMode === 0 && !p.blockRepeats[0]) {
+                        sIdx = (sIdx + 1) % 3;
+                    }
+                    for (let k = 0; k < bIdx; k++) {
+                        const repIdx = (p.initMode === 0 ? k + 1 : k) % BLOCK_SLOTS;
+                        if (!p.blockRepeats[repIdx]) sIdx = (sIdx + 1) % 3;
+                    }
+                    return ROTATION_ORDER_ACBA[sIdx];
                 };
 
                 const cloneParams = (arr) => arr.map(p => ({
@@ -2558,7 +2610,9 @@
                     initShiftIdx: p.initShiftIdx,
                     initRem: p.initRem,
                     prevCarryLen: p.prevCarryLen,
-                    blockLens: p.blockLens.slice()
+                    isRepeatInit: p.isRepeatInit,
+                    blockLens: p.blockLens.slice(),
+                    blockRepeats: p.blockRepeats.slice()
                 }));
 
                 // Incremental evaluation state (updated in O(totalDays) per single-employee mutation)
@@ -2567,27 +2621,59 @@
                 const dailyC = new Int16Array(totalDays);
                 const empBlockHard = new Float64Array(nPool);
                 const empBlockSoft = new Float64Array(nPool);
-                const empSixCount = new Int16Array(nPool);
+                const empShortCount = new Int16Array(nPool);
                 const empThreeACount = new Int16Array(nPool);
-                const empCount6B = new Int16Array(nPool);
-                const empCount6C = new Int16Array(nPool);
+                const empRepeatCount = new Int16Array(nPool);
                 const empWorkNorm = new Float64Array(nPool);
 
                 const computeEmployeeStats = (i, r, p) => {
                     const lMap = lockedMaps[i];
                     const prevTail = prevTailRows[i];
+                    const prevLen = prevTail ? prevTail.length : 0;
                     let bHard = 0;
                     let bSoft = 0;
                     let shiftDays = 0;
-                    let sixCnt = 0;
+                    let shortCnt = 0;
                     let threeACnt = 0;
-                    let c6B = 0;
-                    let c6C = 0;
-                    let prevFullLen = 0;
+                    let repeatCnt = 0;
+                    let consecRepeat = 0;
+
+                    // 1. HARD RULE: Strictly NEVER allow > 5 consecutive workdays (including across month boundary & locked duty codes)
+                    let consecWork = 0;
+                    for (let k = prevLen - 1; k >= 0; k--) {
+                        const pc = prevTail[k];
+                        if (pc && !LEAVE_OFF_CODES_SET.has(pc)) consecWork++;
+                        else break;
+                    }
+                    let hasUnlockedInStreak = false;
+                    for (let d = 0; d < totalDays; d++) {
+                        const c = r[d];
+                        if (c && !LEAVE_OFF_CODES_SET.has(c)) {
+                            consecWork++;
+                            if (!lMap[d]) hasUnlockedInStreak = true;
+                            if (consecWork > MAX_CONSECUTIVE_WORK_DAYS && hasUnlockedInStreak) {
+                                bHard += 3000;
+                            }
+                        } else {
+                            consecWork = 0;
+                            hasUnlockedInStreak = false;
+                        }
+                    }
+
+                    // If previous-month transition chose an optional same-shift repeat
+                    if (p.fixedInit && p.isRepeatInit) {
+                        repeatCnt++;
+                        consecRepeat = 1;
+                        bSoft += 45;
+                    }
+
+                    // 2. Scan shift blocks for fatigue, bounds, block-length balance, and rotation/repeat scoring
+                    let prevBlkShift = "";
+                    let prevBlkEnd = -1;
                     let empMinBlk = 99;
                     let empMaxBlk = 0;
-
                     let d = 0;
+
                     while (d < totalDays) {
                         const sh = r[d];
                         if (sh === "A" || sh === "B" || sh === "C") {
@@ -2601,13 +2687,36 @@
                                 let restDays = 0, foundC = false;
                                 for (let back = 1; back <= 3; back++) {
                                     const checkIdx = start - back;
-                                    const code = checkIdx >= 0 ? r[checkIdx] : (prevTail ? prevTail[3 + checkIdx] : "");
+                                    const code = checkIdx >= 0 ? r[checkIdx] : (prevLen + checkIdx >= 0 ? prevTail[prevLen + checkIdx] : "");
                                     if (code === "C") { foundC = true; break; }
                                     if (!code) restDays++;
                                     else break;
                                 }
                                 if (foundC && restDays <= 2) bHard += 2000;
                             }
+
+                            // Check rotation vs same-block repeat between adjacent work blocks separated only by rest
+                            if (prevBlkShift) {
+                                let cleanRestBetween = true;
+                                for (let k = prevBlkEnd; k < start; k++) {
+                                    if (r[k] !== "" || lMap[k] !== "") { cleanRestBetween = false; break; }
+                                }
+                                if (cleanRestBetween) {
+                                    if (sh === prevBlkShift) {
+                                        repeatCnt++;
+                                        consecRepeat++;
+                                        // Allow same-block repeat when operationally needed, but strongly prefer A->C->B->A
+                                        // and heavily penalize 3+ identical blocks in a row (e.g., B->B->B)
+                                        bSoft += (consecRepeat === 1 ? 45 : 220);
+                                    } else {
+                                        consecRepeat = 0;
+                                    }
+                                } else {
+                                    consecRepeat = 0;
+                                }
+                            }
+                            prevBlkShift = sh;
+                            prevBlkEnd = d;
 
                             const touchesLocked = (start > 0 && lMap[start - 1] !== "") || (d < totalDays && lMap[d] !== "");
                             let isFull = false;
@@ -2624,33 +2733,29 @@
                             }
 
                             if (isFull) {
+                                if (effLen > MAX_CONSECUTIVE_WORK_DAYS) bHard += 3000;
+
                                 if (sh === "A") {
                                     if (effLen > boundsA.max || effLen < boundsA.min) bHard += 1500;
                                     if (cycleMode === "shortA") {
-                                        if (effLen === 3) { bSoft += 8; threeACnt++; }
+                                        if (effLen === 3) { bSoft += 8; threeACnt++; shortCnt++; }
+                                        else if (effLen === 4) { shortCnt++; }
                                     } else if (cycleMode === "prefer5") {
-                                        if (effLen === 4) bSoft += 12;
-                                        else if (effLen === 3) { bSoft += 65; threeACnt++; }
+                                        if (effLen === 4) { bSoft += 14; shortCnt++; }
+                                        else if (effLen === 3) { bSoft += 60; threeACnt++; shortCnt++; }
                                     } else {
-                                        if (effLen === 4) bSoft += 3;
-                                        else if (effLen === 3) { bSoft += 35; threeACnt++; }
+                                        if (effLen === 4) { bSoft += 4; shortCnt++; }
+                                        else if (effLen === 3) { bSoft += 30; threeACnt++; shortCnt++; }
                                     }
                                 } else {
                                     const bBounds = sh === "B" ? boundsB : boundsC;
                                     if (effLen < bBounds.min || effLen > bBounds.max) bHard += 1500;
-                                    if (effLen === 6) {
-                                        bSoft += (cycleMode === "prefer5" ? 15 : 4);
-                                        sixCnt++;
-                                        if (sh === "B") c6B++;
-                                        else c6C++;
+                                    if (effLen === 4) {
+                                        bSoft += (cycleMode === "prefer5" ? 16 : 6);
+                                        shortCnt++;
                                     }
                                 }
 
-                                if (prevFullLen > 0) {
-                                    if (prevFullLen === 6 && effLen === 6) bSoft += 24;
-                                    if ((prevFullLen === 3 && effLen === 6) || (prevFullLen === 6 && effLen === 3)) bSoft += 10;
-                                }
-                                prevFullLen = effLen;
                                 if (effLen < empMinBlk) empMinBlk = effLen;
                                 if (effLen > empMaxBlk) empMaxBlk = effLen;
                             }
@@ -2659,16 +2764,15 @@
                         }
                     }
 
-                    if (empMaxBlk > empMinBlk && (empMaxBlk - empMinBlk) >= 3) {
-                        bSoft += 8;
+                    if (empMaxBlk > empMinBlk && (empMaxBlk - empMinBlk) >= 2) {
+                        bSoft += 5;
                     }
 
                     empBlockHard[i] = bHard;
                     empBlockSoft[i] = bSoft;
-                    empSixCount[i] = sixCnt;
+                    empShortCount[i] = shortCnt;
                     empThreeACount[i] = threeACnt;
-                    empCount6B[i] = c6B;
-                    empCount6C[i] = c6C;
+                    empRepeatCount[i] = repeatCnt;
                     empWorkNorm[i] = availDays[i] >= 10 ? (shiftDays / availDays[i]) * totalDays : -1;
                 };
 
@@ -2705,14 +2809,13 @@
                 };
 
                 const saveEmpCache = (i) => [
-                    empBlockHard[i], empBlockSoft[i], empSixCount[i], empThreeACount[i],
-                    empCount6B[i], empCount6C[i], empWorkNorm[i]
+                    empBlockHard[i], empBlockSoft[i], empShortCount[i], empThreeACount[i],
+                    empRepeatCount[i], empWorkNorm[i]
                 ];
 
                 const restoreEmpCache = (i, s) => {
-                    empBlockHard[i] = s[0]; empBlockSoft[i] = s[1]; empSixCount[i] = s[2];
-                    empThreeACount[i] = s[3]; empCount6B[i] = s[4]; empCount6C[i] = s[5];
-                    empWorkNorm[i] = s[6];
+                    empBlockHard[i] = s[0]; empBlockSoft[i] = s[1]; empShortCount[i] = s[2];
+                    empThreeACount[i] = s[3]; empRepeatCount[i] = s[4]; empWorkNorm[i] = s[5];
                 };
 
                 const scoreFromCache = (rows) => {
@@ -2765,23 +2868,27 @@
                         }
                     }
 
-                    // Aggregate cached per-employee block & fairness metrics
-                    let totalSix = 0, count6B = 0, count6C = 0;
-                    let minSix = 99, maxSix = 0, minThreeA = 99, maxThreeA = 0;
+                    // Aggregate cached per-employee block, repeat, and workday fairness metrics
+                    let totalShort = 0, totalRep = 0;
+                    let minShort = 99, maxShort = 0;
+                    let minThreeA = 99, maxThreeA = 0;
+                    let minRep = 99, maxRep = 0;
                     let normCount = 0, sumNormWork = 0, minNormWork = 999, maxNormWork = -1;
 
                     for (let i = 0; i < nPool; i++) {
                         hardPen += empBlockHard[i];
                         softPen += empBlockSoft[i];
-                        const sc = empSixCount[i];
+                        const shc = empShortCount[i];
                         const tc = empThreeACount[i];
-                        totalSix += sc;
-                        count6B += empCount6B[i];
-                        count6C += empCount6C[i];
-                        if (sc < minSix) minSix = sc;
-                        if (sc > maxSix) maxSix = sc;
+                        const rc = empRepeatCount[i];
+                        totalShort += shc;
+                        totalRep += rc;
+                        if (shc < minShort) minShort = shc;
+                        if (shc > maxShort) maxShort = shc;
                         if (tc < minThreeA) minThreeA = tc;
                         if (tc > maxThreeA) maxThreeA = tc;
+                        if (rc < minRep) minRep = rc;
+                        if (rc > maxRep) maxRep = rc;
                         const nw = empWorkNorm[i];
                         if (nw >= 0) {
                             sumNormWork += nw;
@@ -2792,14 +2899,22 @@
                     }
 
                     if (nPool >= 2) {
-                        if (maxSix - minSix > 1) softPen += 25 * (maxSix - minSix - 1);
-                        const avgSix = totalSix / nPool;
+                        if (maxShort - minShort > 1) softPen += 18 * (maxShort - minShort - 1);
+                        const avgShort = totalShort / nPool;
                         for (let i = 0; i < nPool; i++) {
-                            const ds = empSixCount[i] - avgSix;
-                            softPen += 6 * ds * ds;
+                            const ds = empShortCount[i] - avgShort;
+                            softPen += 4 * ds * ds;
                         }
                         if (maxThreeA - minThreeA > 1) softPen += 25 * (maxThreeA - minThreeA - 1);
-                        softPen += 3 * Math.abs(count6B - count6C);
+                        // Distribute any needed same-block repeats fairly across staff
+                        if (maxRep - minRep > 1) softPen += 40 * (maxRep - minRep - 1);
+                        if (totalRep > 0) {
+                            const avgRep = totalRep / nPool;
+                            for (let i = 0; i < nPool; i++) {
+                                const dr = empRepeatCount[i] - avgRep;
+                                softPen += 10 * dr * dr;
+                            }
+                        }
                     }
 
                     if (normCount >= 2) {
@@ -2823,27 +2938,46 @@
                 let bestRows = null;
                 let bestParams = null;
 
-                // 4 restarts x 14,000 fast incremental steps + deterministic greedy polish
+                // Dual-track restarts:
+                // - Restarts 0-1: Pure A->C->B->A rotation (0 repeats, guarantees clean rotation whenever feasible!)
+                // - Restarts 2-3: Allow optional same-block repeats (A->A, B->B, C->C) for tight/asymmetric demand
                 const RESTARTS = 4;
-                const STEPS_PER_RESTART = 14000;
+                const STEPS_PER_RESTART = 16000;
+
+                const midA = (SHIFT_MINS.A + SHIFT_CAPS.A) * 0.5;
+                const midB = (SHIFT_MINS.B + SHIFT_CAPS.B) * 0.5;
+                const midC = (SHIFT_MINS.C + SHIFT_CAPS.C) * 0.5;
+                const minMid = Math.min(midA, midB, midC);
+                const heavyShifts = [];
+                if (midA > minMid + 0.25) heavyShifts.push("A");
+                if (midB > minMid + 0.25) heavyShifts.push("B");
+                if (midC > minMid + 0.25) heavyShifts.push("C");
 
                 for (let restart = 0; restart < RESTARTS; restart++) {
-                    const initA = cycleMode === "shortA" ? (restart % 2 === 0 ? 4 : 3) : (restart === 0 ? 5 : (restart === 1 ? 4 : (restart === 2 ? 4 : 5)));
-                    const initBC = restart >= 2 ? 6 : 5;
+                    const allowRepeatsThisRestart = restart >= 2;
+                    const initA = cycleMode === "shortA" ? (restart % 2 === 0 ? 4 : 3) : (restart % 2 === 0 ? 5 : 4);
+                    const initBC = restart === 3 ? 4 : 5;
 
                     const params = Array.from({ length: nPool }, (_, idx) => {
                         const h = histories[idx];
-                        let initMode, initShiftIdx, initRem, prevCarryLen = 0, fixedInit = false, initOptions = [], initOptIdx = 0;
+                        let initMode, initShiftIdx, initRem, prevCarryLen = 0, isRepeatInit = false, fixedInit = false, initOptions = [], initOptIdx = 0;
 
                         if (h && h.hasHistory && h.initOptions.length > 0) {
                             fixedInit = true;
                             initOptions = h.initOptions;
-                            initOptIdx = restart % initOptions.length;
+                            const prefIndices = [];
+                            for (let oi = 0; oi < initOptions.length; oi++) {
+                                if (!initOptions[oi].isRepeat) prefIndices.push(oi);
+                            }
+                            initOptIdx = (!allowRepeatsThisRestart && prefIndices.length > 0)
+                                ? prefIndices[restart % prefIndices.length]
+                                : (prefIndices.length > 0 && restart === 2 ? prefIndices[0] : (restart % initOptions.length));
                             const opt = initOptions[initOptIdx];
                             initMode = opt.initMode;
                             initShiftIdx = opt.initShiftIdx;
                             initRem = opt.initRem;
                             prevCarryLen = opt.prevCarryLen || 0;
+                            isRepeatInit = Boolean(opt.isRepeat);
                         } else {
                             const phase = (idx + restart * 2) % 7;
                             initShiftIdx = (idx + restart) % 3;
@@ -2858,19 +2992,32 @@
                             }
                         }
 
-                        const pObj = { fixedInit, initOptions, initOptIdx, initMode, initShiftIdx, initRem, prevCarryLen, blockLens: new Array(BLOCK_SLOTS) };
+                        const pObj = {
+                            fixedInit, initOptions, initOptIdx, initMode, initShiftIdx, initRem,
+                            prevCarryLen, isRepeatInit,
+                            blockLens: new Array(BLOCK_SLOTS),
+                            blockRepeats: new Array(BLOCK_SLOTS).fill(0)
+                        };
+                        // On restart 3, if shift demand is asymmetric, seed light targeted repeats across heavy shifts
+                        if (restart === 3 && heavyShifts.length > 0 && idx % 2 === 0) {
+                            const targetHeavy = heavyShifts[(idx >> 1) % heavyShifts.length];
+                            for (let b = 0; b < 4; b++) {
+                                const sh = getSlotShift(pObj, b);
+                                if (sh === targetHeavy) {
+                                    const repIdx = (pObj.initMode === 0 ? b + 1 : b) % BLOCK_SLOTS;
+                                    pObj.blockRepeats[repIdx] = 1;
+                                    break;
+                                }
+                            }
+                        }
                         for (let b = 0; b < BLOCK_SLOTS; b++) {
                             const sh = getSlotShift(pObj, b);
-                            if (sh === "A") {
-                                pObj.blockLens[b] = initA;
-                            } else {
-                                pObj.blockLens[b] = (restart === 3 && (idx + b) % 2 === 1) ? 6 : initBC;
-                            }
+                            pObj.blockLens[b] = sh === "A" ? initA : initBC;
                         }
                         return pObj;
                     });
 
-                    const rows = params.map((p, i) => buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[i], cycleMode));
+                    const rows = params.map((p, i) => buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode));
                     initCache(rows, params);
                     let curEval = scoreFromCache(rows);
                     if (curEval.hardPen < bestHard || (curEval.hardPen === bestHard && curEval.total < bestTotal)) {
@@ -2880,8 +3027,11 @@
                         bestParams = cloneParams(params);
                     }
 
+                    const startTemp = allowRepeatsThisRestart ? 1600.0 : 500.0;
+                    const coolRatio = allowRepeatsThisRestart ? 0.0005 : 0.0016;
+
                     for (let step = 0; step < STEPS_PER_RESTART; step++) {
-                        const temp = 450.0 * Math.pow(0.0015, step / STEPS_PER_RESTART);
+                        const temp = startTemp * Math.pow(coolRatio, step / STEPS_PER_RESTART);
                         const rMove = Math.random();
 
                         if (nPool >= 2 && rMove < 0.14) {
@@ -2892,14 +3042,14 @@
 
                             const oldRow1 = rows[i1], oldRow2 = rows[i2];
                             const oldCache1 = saveEmpCache(i1), oldCache2 = saveEmpCache(i2);
-                            const oldM1 = p1.initMode, oldS1 = p1.initShiftIdx, oldR1 = p1.initRem, oldL1 = p1.blockLens.slice();
-                            const oldM2 = p2.initMode, oldS2 = p2.initShiftIdx, oldR2 = p2.initRem, oldL2 = p2.blockLens.slice();
+                            const oldM1 = p1.initMode, oldS1 = p1.initShiftIdx, oldR1 = p1.initRem, oldL1 = p1.blockLens.slice(), oldRep1 = p1.blockRepeats.slice();
+                            const oldM2 = p2.initMode, oldS2 = p2.initShiftIdx, oldR2 = p2.initRem, oldL2 = p2.blockLens.slice(), oldRep2 = p2.blockRepeats.slice();
 
                             if (!p1.fixedInit && !p2.fixedInit && Math.random() < 0.5) {
                                 p1.initMode = oldM2; p1.initShiftIdx = oldS2; p1.initRem = oldR2;
                                 p2.initMode = oldM1; p2.initShiftIdx = oldS1; p2.initRem = oldR1;
                             } else {
-                                const bIdx = Math.floor(Math.random() * BLOCK_SLOTS);
+                                const bIdx = Math.floor(Math.random() * 6);
                                 const sh1 = getSlotShift(p1, bIdx);
                                 const sh2 = getSlotShift(p2, bIdx);
                                 const bnd1 = getShiftBlockBounds(sh1, cycleMode);
@@ -2907,10 +3057,15 @@
                                 const tmp = p1.blockLens[bIdx];
                                 p1.blockLens[bIdx] = Math.max(bnd1.min, Math.min(bnd1.max, p2.blockLens[bIdx]));
                                 p2.blockLens[bIdx] = Math.max(bnd2.min, Math.min(bnd2.max, tmp));
+                                if (allowRepeatsThisRestart) {
+                                    const tmpRep = p1.blockRepeats[bIdx];
+                                    p1.blockRepeats[bIdx] = p2.blockRepeats[bIdx];
+                                    p2.blockRepeats[bIdx] = tmpRep;
+                                }
                             }
 
-                            const newRow1 = buildPureBlockRow(totalDays, p1.initMode, p1.initShiftIdx, p1.initRem, p1.blockLens, lockedMaps[i1], cycleMode);
-                            const newRow2 = buildPureBlockRow(totalDays, p2.initMode, p2.initShiftIdx, p2.initRem, p2.blockLens, lockedMaps[i2], cycleMode);
+                            const newRow1 = buildPureBlockRow(totalDays, p1.initMode, p1.initShiftIdx, p1.initRem, p1.blockLens, p1.blockRepeats, lockedMaps[i1], cycleMode);
+                            const newRow2 = buildPureBlockRow(totalDays, p2.initMode, p2.initShiftIdx, p2.initRem, p2.blockLens, p2.blockRepeats, lockedMaps[i2], cycleMode);
                             applyRowDelta(oldRow1, newRow1);
                             applyRowDelta(oldRow2, newRow2);
                             rows[i1] = newRow1;
@@ -2930,8 +3085,8 @@
                             } else {
                                 applyRowDelta(newRow1, oldRow1);
                                 applyRowDelta(newRow2, oldRow2);
-                                p1.initMode = oldM1; p1.initShiftIdx = oldS1; p1.initRem = oldR1; p1.blockLens = oldL1;
-                                p2.initMode = oldM2; p2.initShiftIdx = oldS2; p2.initRem = oldR2; p2.blockLens = oldL2;
+                                p1.initMode = oldM1; p1.initShiftIdx = oldS1; p1.initRem = oldR1; p1.blockLens = oldL1; p1.blockRepeats = oldRep1;
+                                p2.initMode = oldM2; p2.initShiftIdx = oldS2; p2.initRem = oldR2; p2.blockLens = oldL2; p2.blockRepeats = oldRep2;
                                 rows[i1] = oldRow1;
                                 rows[i2] = oldRow2;
                                 restoreEmpCache(i1, oldCache1);
@@ -2940,7 +3095,27 @@
                             continue;
                         }
 
-                        const idx = Math.floor(Math.random() * nPool);
+                        // Violation-guided employee targeting when hard violations exist
+                        let idx = Math.floor(Math.random() * nPool);
+                        if (curEval.hardPen > 0 && Math.random() < 0.40) {
+                            let badDay = -1;
+                            let overShift = "";
+                            const startD = Math.floor(Math.random() * totalDays);
+                            for (let k = 0; k < totalDays; k++) {
+                                const d = (startD + k) % totalDays;
+                                if (dailyA[d] > SHIFT_CAPS.A) { badDay = d; overShift = "A"; break; }
+                                if (dailyB[d] > SHIFT_CAPS.B) { badDay = d; overShift = "B"; break; }
+                                if (dailyC[d] > SHIFT_CAPS.C) { badDay = d; overShift = "C"; break; }
+                                if (dailyA[d] < SHIFT_MINS.A || dailyB[d] < SHIFT_MINS.B || dailyC[d] < SHIFT_MINS.C) { badDay = d; break; }
+                            }
+                            if (badDay !== -1 && overShift) {
+                                const startI = Math.floor(Math.random() * nPool);
+                                for (let k = 0; k < nPool; k++) {
+                                    const cand = (startI + k) % nPool;
+                                    if (rows[cand][badDay] === overShift) { idx = cand; break; }
+                                }
+                            }
+                        }
                         const p = params[idx];
 
                         const oldOptIdx = p.initOptIdx;
@@ -2948,26 +3123,40 @@
                         const oldShift = p.initShiftIdx;
                         const oldRem = p.initRem;
                         const oldCarry = p.prevCarryLen;
+                        const oldRepInit = p.isRepeatInit;
                         const oldLens = p.blockLens.slice();
+                        const oldReps = p.blockRepeats.slice();
+
+                        const repeatMoveProb = allowRepeatsThisRestart ? (curEval.hardPen > 0 ? 0.30 : 0.14) : 0;
 
                         if (p.fixedInit) {
-                            if (p.initOptions.length > 1 && Math.random() < 0.30) {
-                                const nextOptIdx = Math.floor(Math.random() * p.initOptions.length);
+                            const roll = Math.random();
+                            if (p.initOptions.length > 1 && roll < 0.28) {
+                                // In pure restarts, pick only non-repeat init options when available
+                                let nextOptIdx = Math.floor(Math.random() * p.initOptions.length);
+                                if (!allowRepeatsThisRestart && p.initOptions[nextOptIdx].isRepeat) {
+                                    const nonRep = p.initOptions.findIndex(o => !o.isRepeat);
+                                    if (nonRep !== -1) nextOptIdx = nonRep;
+                                }
                                 const opt = p.initOptions[nextOptIdx];
                                 p.initOptIdx = nextOptIdx;
                                 p.initMode = opt.initMode;
                                 p.initShiftIdx = opt.initShiftIdx;
                                 p.initRem = opt.initRem;
                                 p.prevCarryLen = opt.prevCarryLen || 0;
+                                p.isRepeatInit = Boolean(opt.isRepeat);
+                            } else if (repeatMoveProb > 0 && roll < 0.28 + repeatMoveProb) {
+                                const rIdx = Math.floor(Math.random() * 6);
+                                p.blockRepeats[rIdx] = p.blockRepeats[rIdx] ? 0 : 1;
                             } else {
-                                const bIdx = Math.floor(Math.random() * BLOCK_SLOTS);
+                                const bIdx = Math.floor(Math.random() * 6);
                                 const sh = getSlotShift(p, bIdx);
                                 const bnd = getShiftBlockBounds(sh, cycleMode);
                                 p.blockLens[bIdx] = bnd.allowed[Math.floor(Math.random() * bnd.allowed.length)];
                             }
                         } else {
                             const moveRoll = Math.random();
-                            if (moveRoll < 0.28) {
+                            if (moveRoll < 0.24) {
                                 p.initMode = Math.random() < 0.74 ? 0 : 1;
                                 if (p.initMode === 0) {
                                     const sh = ROTATION_ORDER_ACBA[p.initShiftIdx % 3];
@@ -2976,15 +3165,18 @@
                                 } else {
                                     p.initRem = 1 + Math.floor(Math.random() * 2);
                                 }
-                            } else if (moveRoll < 0.46) {
+                            } else if (moveRoll < 0.40) {
                                 p.initShiftIdx = Math.floor(Math.random() * 3);
                                 if (p.initMode === 0) {
                                     const sh = ROTATION_ORDER_ACBA[p.initShiftIdx];
                                     const bnd = getShiftBlockBounds(sh, cycleMode);
                                     if (p.initRem > bnd.max) p.initRem = bnd.max;
                                 }
+                            } else if (repeatMoveProb > 0 && moveRoll < 0.40 + repeatMoveProb) {
+                                const rIdx = Math.floor(Math.random() * 6);
+                                p.blockRepeats[rIdx] = p.blockRepeats[rIdx] ? 0 : 1;
                             } else {
-                                const bIdx = Math.floor(Math.random() * BLOCK_SLOTS);
+                                const bIdx = Math.floor(Math.random() * 6);
                                 const sh = getSlotShift(p, bIdx);
                                 const bnd = getShiftBlockBounds(sh, cycleMode);
                                 p.blockLens[bIdx] = bnd.allowed[Math.floor(Math.random() * bnd.allowed.length)];
@@ -2993,7 +3185,7 @@
 
                         const oldRow = rows[idx];
                         const oldCache = saveEmpCache(idx);
-                        const newRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[idx], cycleMode);
+                        const newRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[idx], cycleMode);
                         applyRowDelta(oldRow, newRow);
                         rows[idx] = newRow;
                         computeEmployeeStats(idx, newRow, p);
@@ -3014,7 +3206,9 @@
                             p.initShiftIdx = oldShift;
                             p.initRem = oldRem;
                             p.prevCarryLen = oldCarry;
+                            p.isRepeatInit = oldRepInit;
                             p.blockLens = oldLens;
+                            p.blockRepeats = oldReps;
                             rows[idx] = oldRow;
                             restoreEmpCache(idx, oldCache);
                         }
@@ -3054,13 +3248,14 @@
                                 for (let oi = 0; oi < p.initOptions.length; oi++) {
                                     if (oi === p.initOptIdx) continue;
                                     const opt = p.initOptions[oi];
-                                    const saved = { initOptIdx: p.initOptIdx, initMode: p.initMode, initShiftIdx: p.initShiftIdx, initRem: p.initRem, prevCarryLen: p.prevCarryLen };
+                                    const saved = { initOptIdx: p.initOptIdx, initMode: p.initMode, initShiftIdx: p.initShiftIdx, initRem: p.initRem, prevCarryLen: p.prevCarryLen, isRepeatInit: p.isRepeatInit };
                                     p.initOptIdx = oi;
                                     p.initMode = opt.initMode;
                                     p.initShiftIdx = opt.initShiftIdx;
                                     p.initRem = opt.initRem;
                                     p.prevCarryLen = opt.prevCarryLen || 0;
-                                    const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[i], cycleMode);
+                                    p.isRepeatInit = Boolean(opt.isRepeat);
+                                    const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode);
                                     if (tryCandidateRow(i, candRow)) {
                                         improved = true;
                                     } else {
@@ -3079,7 +3274,7 @@
                                         if (cm === p.initMode && cs === p.initShiftIdx && cr === p.initRem) continue;
                                         const oldM = p.initMode, oldS = p.initShiftIdx, oldR = p.initRem;
                                         p.initMode = cm; p.initShiftIdx = cs; p.initRem = cr;
-                                        const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[i], cycleMode);
+                                        const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode);
                                         if (tryCandidateRow(i, candRow)) {
                                             improved = true;
                                         } else {
@@ -3089,6 +3284,19 @@
                                 }
                             }
 
+                            // Polish block repeat toggles (removes unnecessary repeats or adopts a needed one)
+                            for (let b = 0; b < 6; b++) {
+                                const oldRep = p.blockRepeats[b];
+                                p.blockRepeats[b] = oldRep ? 0 : 1;
+                                const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode);
+                                if (tryCandidateRow(i, candRow)) {
+                                    improved = true;
+                                } else {
+                                    p.blockRepeats[b] = oldRep;
+                                }
+                            }
+
+                            // Polish block lengths (strictly <= 5)
                             for (let b = 0; b < 6; b++) {
                                 const sh = getSlotShift(p, b);
                                 const bnd = getShiftBlockBounds(sh, cycleMode);
@@ -3097,7 +3305,7 @@
                                     if (candLen === p.blockLens[b]) continue;
                                     const oldLen = p.blockLens[b];
                                     p.blockLens[b] = candLen;
-                                    const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, lockedMaps[i], cycleMode);
+                                    const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode);
                                     if (tryCandidateRow(i, candRow)) {
                                         improved = true;
                                     } else {
@@ -3185,10 +3393,10 @@
                         if (fixedCounts[d].C > maxFixedC) maxFixedC = fixedCounts[d].C;
                     }
 
-                    // Dynamic caps used only when Max input is left blank (accounts for A<=5, B:5-6, C:5-6 work ratio & manual staff)
+                    // Dynamic caps used only when Max input is left blank (strict max 5 consecutive days)
                     const avgA = cycleMode === "shortA" ? 3.5 : 4.5;
-                    const avgB = 5.5;
-                    const avgC = 5.5;
+                    const avgB = 4.8;
+                    const avgC = 4.8;
                     const totalWork = avgA + avgB + avgC;
                     const workRatio = totalWork / (totalWork + 6); // 3 blocks x 2 rest days = 6 rest days
                     const expectedActive = poolIds.size * workRatio;
@@ -3217,7 +3425,7 @@
                     const poolArr = Array.from(poolIds);
                     const nPool = poolArr.length;
 
-                    // Precompute locked day maps, previous month history, and last 3 days of prev month
+                    // Precompute locked day maps, previous month history, and last 5 days of prev month
                     const lockedMaps = [];
                     const histories = [];
                     const prevTailRows = [];
@@ -3233,11 +3441,12 @@
                         lockedMaps.push(lMap);
                         histories.push(inspectPreviousMonthState(empIdStr, prevRec, prevDaysCount, cycleMode));
                         const prevAssign = (prevRec.assignments && prevRec.assignments[empIdStr]) || {};
-                        prevTailRows.push([
-                            prevDaysCount >= 3 ? (prevAssign[String(prevDaysCount - 2)] || "") : "",
-                            prevDaysCount >= 2 ? (prevAssign[String(prevDaysCount - 1)] || "") : "",
-                            prevDaysCount >= 1 ? (prevAssign[String(prevDaysCount)] || "") : ""
-                        ]);
+                        const tail = [];
+                        for (let back = 5; back >= 1; back--) {
+                            const pd = prevDaysCount - back + 1;
+                            tail.push(pd >= 1 ? String(prevAssign[String(pd)] || "").trim().toUpperCase() : "");
+                        }
+                        prevTailRows.push(tail);
                     });
 
                     // Separation rules mapped to pool indices (both pool-vs-pool and pool-vs-manual)
@@ -3279,13 +3488,13 @@
                         });
                     });
 
-                    const blockSummary = cycleMode === "shortA" ? "A:3-4, B:5-6, C:5-6" : "A:3-5, B:5-6, C:5-6";
+                    const blockSummary = cycleMode === "shortA" ? "Max 5d (A:3-4, B/C:4-5)" : "Max 5d (A:3-5, B/C:4-5)";
                     closeModal("autoGenModal");
                     renderPreservingScroll();
-                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + ` (Balanced Block Optimizer, Blocks ${blockSummary}, Limits A:${minA}-${capA}, B:${minB}-${capB}, C:${minC}-${capC})` + prevSourceNote);
+                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + ` (Balanced Optimizer, ${blockSummary}, Limits A:${minA}-${capA}, B:${minB}-${capB}, C:${minC}-${capC})` + prevSourceNote);
                     showToast(
                         (bestHard === 0
-                            ? "Auto-generated balanced roster (0 rule violations)!"
+                            ? "Auto-generated balanced roster (0 rule violations, max 5 consecutive days)!"
                             : "Auto-generated balanced block roster for " + poolIds.size + " staff!") + prevSourceNote,
                         "success"
                     );
