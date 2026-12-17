@@ -1064,9 +1064,9 @@
                             <th data-action="sort-fairness" data-sort="A" class="px-2 py-2 font-extrabold text-amber-900 bg-amber-100/80 cursor-pointer hover:brightness-95 select-none">A ↕</th>
                             <th data-action="sort-fairness" data-sort="B" class="px-2 py-2 font-extrabold text-sky-900 bg-sky-100/80 cursor-pointer hover:brightness-95 select-none">B ↕</th>
                             <th data-action="sort-fairness" data-sort="C" class="px-2 py-2 font-extrabold text-slate-900 bg-slate-200/90 cursor-pointer hover:brightness-95 select-none">C ↕</th>
+                            <th data-action="sort-fairness" data-sort="D" class="px-2 py-2 font-extrabold text-orange-950 bg-orange-100/90 cursor-pointer hover:brightness-95 select-none">D ↕</th>
                             <th data-action="sort-fairness" data-sort="other" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Other ↕</th>
-                            <th data-action="sort-fairness" data-sort="weekend" class="px-2 py-2 font-extrabold text-indigo-900 cursor-pointer hover:bg-slate-200/70 select-none">Wknd ↕</th>
-                            <th data-action="sort-fairness" data-sort="maxStreak" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Max Run ↕</th>
+                            <th data-action="sort-fairness" data-sort="fullWeekendsOff" title="Complete weekends off (both Friday &amp; Saturday off)" class="px-2 py-2 font-extrabold text-emerald-900 bg-emerald-100/70 cursor-pointer hover:brightness-95 select-none whitespace-nowrap">Wknd Off ↕</th>
                         </tr>
                     </thead>
                     <tbody id="fairnessTableBody" class="divide-y divide-slate-100"></tbody>
@@ -2973,74 +2973,110 @@
                 };
             }
 
+            function getNextCalendarMonthKey(monthKey) {
+                const { year, monthIndex } = parseMonthKey(monthKey);
+                const nextDate = new Date(year, monthIndex + 1, 1);
+                return nextDate.getFullYear() + "-" + String(nextDate.getMonth() + 1).padStart(2, "0");
+            }
+
             function computeStaffSummaryRows(entries) {
                 if (!entries || entries.length === 0) {
                     return {
                         totalDays: 0,
+                        totalWeekends: 0,
                         rows: state.employees.map((emp, idx) => ({
-                            idx, id: emp.id, name: emp.name, work: 0, off: 0, A: 0, B: 0, C: 0, other: 0, otherTitle: "", weekend: 0, maxStreak: 0
+                            idx, id: emp.id, name: emp.name, work: 0, off: 0, A: 0, B: 0, C: 0, D: 0, other: 0, otherTitle: "", fullWeekendsOff: 0, weekendsOffTitle: "None"
                         }))
                     };
                 }
 
-                // Precompute daysList & prevMonth source for each entry
-                const prepared = entries.map(entry => {
-                    const daysList = getDaysInMonthKey(entry.monthKey);
-                    const prevKey = getPrevCalendarMonthKey(entry.monthKey);
-                    const { year, monthIndex } = parseMonthKey(entry.monthKey);
-                    const prevDaysCount = new Date(year, monthIndex, 0).getDate();
-                    return { ...entry, daysList, prevKey, prevDaysCount };
-                });
+                // Precompute daysList and map monthKey -> monthRec for exact Fri+Sat weekend pairing
+                const prepared = entries.map(entry => ({
+                    ...entry,
+                    daysList: getDaysInMonthKey(entry.monthKey)
+                }));
+                const entryByKey = new Map();
+                prepared.forEach(p => entryByKey.set(p.monthKey, p));
                 const totalDays = prepared.reduce((sum, p) => sum + p.daysList.length, 0);
 
-                const rows = state.employees.map((emp, idx) => {
-                    let work = 0, off = 0, cntA = 0, cntB = 0, cntC = 0, other = 0, weekend = 0;
-                    const otherBreakdown = {};
-                    let curStreak = 0, maxStreak = 0;
-                    let prevProcessedKey = null;
-
-                    prepared.forEach(p => {
-                        // Reset & seed streak from previous calendar month whenever this month isn't directly consecutive to prevProcessedKey
-                        if (prevProcessedKey === null || p.prevKey !== prevProcessedKey) {
-                            curStreak = 0;
-                            const prevRec = getPreviousMonthSource(p.prevKey).record || { assignments: {} };
-                            const prevAssign = (prevRec.assignments && prevRec.assignments[String(emp.id)]) || {};
-                            for (let back = 0; back < 10; back++) {
-                                const pDay = p.prevDaysCount - back;
-                                if (pDay < 1) break;
-                                if (isWorkDayCode(prevAssign[String(pDay)] || "")) curStreak++;
-                                else break;
+                // Collect every unique complete Fri + Sat weekend anchored on Friday (zero double-counting across months)
+                const weekendPairs = [];
+                prepared.forEach(p => {
+                    const mLabel = formatMonthBadge(p.monthKey);
+                    p.daysList.forEach(dObj => {
+                        if (dObj.dow !== 5) return; // Anchor each full weekend on Friday (5)
+                        if (dObj.day < p.daysList.length) {
+                            weekendPairs.push({
+                                friRec: p.monthRec,
+                                friDay: dObj.day,
+                                satRec: p.monthRec,
+                                satDay: dObj.day + 1,
+                                label: `${mLabel} ${dObj.day}–${dObj.day + 1}`
+                            });
+                        } else {
+                            // Friday is the last day of this month -> Saturday is Day 1 of the next calendar month
+                            const nextKey = getNextCalendarMonthKey(p.monthKey);
+                            let satRec = null;
+                            if (entryByKey.has(nextKey)) {
+                                satRec = entryByKey.get(nextKey).monthRec;
+                            } else if (state.months[nextKey] && monthRecHasAnyShifts(state.months[nextKey])) {
+                                satRec = state.months[nextKey];
+                            }
+                            if (satRec) {
+                                weekendPairs.push({
+                                    friRec: p.monthRec,
+                                    friDay: dObj.day,
+                                    satRec: satRec,
+                                    satDay: 1,
+                                    label: `${mLabel} ${dObj.day} – ${formatMonthBadge(nextKey)} 1`
+                                });
                             }
                         }
+                    });
+                });
 
-                        const empAssign = (p.monthRec.assignments && p.monthRec.assignments[String(emp.id)]) || {};
+                const rows = state.employees.map((emp, idx) => {
+                    const empKey = String(emp.id);
+                    let work = 0, off = 0, cntA = 0, cntB = 0, cntC = 0, cntD = 0, other = 0;
+                    const otherBreakdown = {};
+
+                    prepared.forEach(p => {
+                        const empAssign = (p.monthRec.assignments && p.monthRec.assignments[empKey]) || {};
                         p.daysList.forEach(dObj => {
                             const code = String(empAssign[String(dObj.day)] || "").trim().toUpperCase();
-                            if (isWorkDayCode(code)) {
-                                work++;
-                                curStreak++;
-                                if (curStreak > maxStreak) maxStreak = curStreak;
-                                if (dObj.isWeekend) weekend++;
-                            } else {
-                                off++;
-                                curStreak = 0;
-                            }
+                            if (isWorkDayCode(code)) work++;
+                            else off++;
+
                             if (code === "A") cntA++;
                             else if (code === "B") cntB++;
                             else if (code === "C") cntC++;
+                            else if (code === "D") cntD++;
                             else if (code) {
                                 other++;
                                 otherBreakdown[code] = (otherBreakdown[code] || 0) + 1;
                             }
                         });
-                        prevProcessedKey = p.monthKey;
+                    });
+
+                    let fullWeekendsOff = 0;
+                    const weekendsOffLabels = [];
+                    weekendPairs.forEach(wp => {
+                        const friAssign = (wp.friRec.assignments && wp.friRec.assignments[empKey]) || {};
+                        const satAssign = (wp.satRec.assignments && wp.satRec.assignments[empKey]) || {};
+                        const friCode = String(friAssign[String(wp.friDay)] || "").trim().toUpperCase();
+                        const satCode = String(satAssign[String(wp.satDay)] || "").trim().toUpperCase();
+                        if (!isWorkDayCode(friCode) && !isWorkDayCode(satCode)) {
+                            fullWeekendsOff++;
+                            weekendsOffLabels.push(wp.label);
+                        }
                     });
 
                     const otherTitle = Object.keys(otherBreakdown).map(k => `${k}:${otherBreakdown[k]}`).join(", ");
-                    return { idx, id: emp.id, name: emp.name, work, off, A: cntA, B: cntB, C: cntC, other, otherTitle, weekend, maxStreak };
+                    const weekendsOffTitle = weekendsOffLabels.length > 0 ? weekendsOffLabels.join(" | ") : "No complete Fri+Sat weekends off";
+                    return { idx, id: emp.id, name: emp.name, work, off, A: cntA, B: cntB, C: cntC, D: cntD, other, otherTitle, fullWeekendsOff, weekendsOffTitle };
                 });
 
-                return { totalDays, rows };
+                return { totalDays, totalWeekends: weekendPairs.length, rows };
             }
 
             function syncFairnessScopeControlsUI() {
@@ -3066,10 +3102,10 @@
 
                 syncFairnessScopeControlsUI();
                 const { entries, label } = resolveStaffSummaryTargetMonths();
-                const { totalDays, rows } = computeStaffSummaryRows(entries);
+                const { totalDays, totalWeekends, rows } = computeStaffSummaryRows(entries);
 
                 if (subtitle) {
-                    subtitle.textContent = `${label} • ${state.employees.length} Staff (${totalDays} days)`;
+                    subtitle.textContent = `${label} • ${state.employees.length} Staff (${totalDays} days · ${totalWeekends} Full Weekends)`;
                 }
 
                 const sorted = [...rows];
@@ -3092,7 +3128,7 @@
                 const rWork = calcRange(activeRows, "work");
                 const rA = calcRange(activeRows, "A");
                 const rC = calcRange(activeRows, "C");
-                const rWknd = calcRange(activeRows, "weekend");
+                const rWkndOff = calcRange(activeRows, "fullWeekendsOff");
 
                 kpiStrip.innerHTML = `
                     <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
@@ -3107,15 +3143,13 @@
                         <div class="text-[10px] font-bold text-slate-600">Night Shifts C (Min–Max)</div>
                         <div class="text-sm font-black text-slate-900 mt-0.5">${rC.min} – ${rC.max} <span class="text-[10px] font-bold text-slate-500">(Avg ${rC.avg})</span></div>
                     </div>
-                    <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200">
-                        <div class="text-[10px] font-bold text-indigo-700">Weekend Days (Min–Max)</div>
-                        <div class="text-sm font-black text-indigo-950 mt-0.5">${rWknd.min} – ${rWknd.max} <span class="text-[10px] font-bold text-indigo-600">(Avg ${rWknd.avg})</span></div>
+                    <div class="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200">
+                        <div class="text-[10px] font-bold text-emerald-800">Full Wknds Off (Fri+Sat)</div>
+                        <div class="text-sm font-black text-emerald-950 mt-0.5">${rWkndOff.min} – ${rWkndOff.max} <span class="text-[10px] font-bold text-emerald-700">(Avg ${rWkndOff.avg} / ${totalWeekends})</span></div>
                     </div>
                 `;
 
-                tbody.innerHTML = sorted.map(r => {
-                    const streakBadge = `<span class="font-extrabold text-slate-700">${r.maxStreak}</span>`;
-                    return `
+                tbody.innerHTML = sorted.map(r => `
                         <tr class="hover:bg-slate-50">
                             <td class="px-3 py-2 text-left font-extrabold text-slate-900 whitespace-nowrap">${escapeHtml(r.name)}</td>
                             <td class="px-2 py-2 font-black text-slate-900">${r.work}</td>
@@ -3123,15 +3157,13 @@
                             <td class="px-2 py-2 font-extrabold bg-amber-50/60 text-amber-950">${r.A}</td>
                             <td class="px-2 py-2 font-extrabold bg-sky-50/60 text-sky-950">${r.B}</td>
                             <td class="px-2 py-2 font-extrabold bg-slate-100/70 text-slate-900">${r.C}</td>
+                            <td class="px-2 py-2 font-extrabold bg-orange-50/70 text-orange-950">${r.D}</td>
                             <td class="px-2 py-2 font-bold text-slate-600" title="${escapeHtml(r.otherTitle || "None")}">${r.other || "—"}</td>
-                            <td class="px-2 py-2 font-extrabold text-indigo-900">${r.weekend}</td>
-                            <td class="px-2 py-2">${streakBadge}</td>
+                            <td class="px-2 py-2 font-black bg-emerald-50/60 text-emerald-900" title="${escapeHtml(r.weekendsOffTitle)}">${r.fullWeekendsOff}</td>
                         </tr>
-                    `;
-                }).join("");
+                    `).join("");
 
                 const avgOf = (k) => rows.length ? (rows.reduce((s, r) => s + (r[k] || 0), 0) / rows.length).toFixed(1) : "0.0";
-                const maxRunAll = rows.reduce((m, r) => Math.max(m, r.maxStreak), 0);
                 tfoot.innerHTML = `
                     <tr>
                         <td class="px-3 py-2 text-left">Team Average (${rows.length})</td>
@@ -3140,9 +3172,9 @@
                         <td class="px-2 py-2">${avgOf("A")}</td>
                         <td class="px-2 py-2">${avgOf("B")}</td>
                         <td class="px-2 py-2">${avgOf("C")}</td>
+                        <td class="px-2 py-2">${avgOf("D")}</td>
                         <td class="px-2 py-2">${avgOf("other")}</td>
-                        <td class="px-2 py-2">${avgOf("weekend")}</td>
-                        <td class="px-2 py-2">Max ${maxRunAll}</td>
+                        <td class="px-2 py-2">${avgOf("fullWeekendsOff")}</td>
                     </tr>
                 `;
             }
