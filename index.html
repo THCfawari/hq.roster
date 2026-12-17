@@ -1829,66 +1829,37 @@
 
                 const alerts = [], flags = {};
                 const ensureFlag = (ck) => {
-                    if (!flags[ck]) flags[ck] = { fatigue: false, conflict: false, streak: false, overridden: false, reasons: [] };
+                    if (!flags[ck]) flags[ck] = { fatigue: false, conflict: false, overridden: false, reasons: [] };
                     return flags[ck];
                 };
 
-                // 1. Fatigue C -> A (<= 2 rest days) & 2. Max Consecutive Work Days (> 5, cross-month aware)
+                // 1. Fatigue C -> A (<= 2 rest days, cross-month aware)
                 state.employees.forEach(emp => {
                     const empAssign = (monthRec.assignments && monthRec.assignments[String(emp.id)]) || {};
                     const prevAssign = (prevRec.assignments && prevRec.assignments[String(emp.id)]) || {};
-
-                    // Trailing consecutive work streak from previous month
-                    let streak = 0;
-                    for (let back = 0; back < 10; back++) {
-                        const pDay = prevDaysCount - back;
-                        if (pDay < 1) break;
-                        const pCode = prevAssign[String(pDay)] || "";
-                        if (isWorkDayCode(pCode)) streak++;
-                        else break;
-                    }
-
                     daysList.forEach(dObj => {
                         const d = dObj.day;
                         const codeToday = String(empAssign[String(d)] || "").trim().toUpperCase();
-
-                        // Consecutive work days check
-                        if (isWorkDayCode(codeToday)) {
-                            streak++;
-                            if (streak > MAX_CONSECUTIVE_WORK_DAYS) {
-                                const ck = emp.id + "_" + d, fl = ensureFlag(ck);
-                                fl.streak = true;
-                                fl.overridden = Boolean(monthRec.overrides && monthRec.overrides[ck]);
-                                const reason = `Day ${d}: ${streak} consecutive work days (max ${MAX_CONSECUTIVE_WORK_DAYS})`;
-                                fl.reasons.push(reason);
-                                alerts.push({ type: "streak", ck1: ck, ck2: null, text: `${emp.name} — ${reason}`, overridden: fl.overridden });
-                            }
-                        } else {
-                            streak = 0;
+                        if (codeToday !== "A") return;
+                        let restDays = 0, foundC = false;
+                        for (let back = 1; back <= 3; back++) {
+                            const checkD = d - back;
+                            const code = checkD >= 1 ? (empAssign[String(checkD)] || "") : (prevAssign[String(prevDaysCount + checkD)] || "");
+                            if (code === "C") { foundC = true; break; }
+                            if (!code) restDays++; else break;
                         }
-
-                        // C -> A fatigue check
-                        if (codeToday === "A") {
-                            let restDays = 0, foundC = false;
-                            for (let back = 1; back <= 3; back++) {
-                                const checkD = d - back;
-                                const code = checkD >= 1 ? (empAssign[String(checkD)] || "") : (prevAssign[String(prevDaysCount + checkD)] || "");
-                                if (code === "C") { foundC = true; break; }
-                                if (!code) restDays++; else break;
-                            }
-                            if (foundC && restDays <= 2) {
-                                const ck = emp.id + "_" + d, fl = ensureFlag(ck);
-                                fl.fatigue = true;
-                                fl.overridden = Boolean(monthRec.overrides && monthRec.overrides[ck]);
-                                const reason = `Day ${d}: C → A after ${restDays} rest day(s)`;
-                                fl.reasons.push(reason);
-                                alerts.push({ type: "fatigue", ck1: ck, ck2: null, text: `${emp.name} — ${reason}`, overridden: fl.overridden });
-                            }
+                        if (foundC && restDays <= 2) {
+                            const ck = emp.id + "_" + d, fl = ensureFlag(ck);
+                            fl.fatigue = true;
+                            fl.overridden = Boolean(monthRec.overrides && monthRec.overrides[ck]);
+                            const reason = `Day ${d}: C → A after ${restDays} rest day(s)`;
+                            fl.reasons.push(reason);
+                            alerts.push({ type: "fatigue", ck1: ck, ck2: null, text: `${emp.name} — ${reason}`, overridden: fl.overridden });
                         }
                     });
                 });
 
-                // 3. Non-coincidence (separation) rules
+                // 2. Non-coincidence (separation) rules
                 (state.separationRules || []).forEach(rule => {
                     const a1 = (monthRec.assignments && monthRec.assignments[String(rule.emp1)]) || {};
                     const a2 = (monthRec.assignments && monthRec.assignments[String(rule.emp2)]) || {};
@@ -1902,28 +1873,6 @@
                             f1.conflict = true; f1.overridden = ov; f1.reasons.push(`Conflict with ${e2.name} on Shift ${c1}`);
                             f2.conflict = true; f2.overridden = ov; f2.reasons.push(`Conflict with ${e1.name} on Shift ${c1}`);
                             alerts.push({ type: "conflict", ck1: ck1, ck2: ck2, text: "Day " + d + " (Shift " + c1 + "): " + e1.name + " & " + e2.name + " scheduled together", overridden: ov });
-                        }
-                    });
-                });
-
-                // 4. Daily Shift Staff Cap Checks (A <= 5, B <= 6, C <= 6)
-                const { codePerDay } = computeDailyCounters(daysList, monthRec);
-                const capLimits = { A: HARD_MAX_STAFF_A, B: DEFAULT_AUTO_MAX_BC, C: DEFAULT_AUTO_MAX_BC };
-                daysList.forEach(dObj => {
-                    const d = dObj.day;
-                    CORE_COUNTER_CODES.forEach(sh => {
-                        const cnt = (codePerDay[sh] && typeof codePerDay[sh][d] === "number") ? codePerDay[sh][d] : 0;
-                        const maxCap = capLimits[sh];
-                        if (cnt > maxCap) {
-                            const ck = "cap_" + sh + "_" + d;
-                            const ov = Boolean(monthRec.overrides && monthRec.overrides[ck]);
-                            alerts.push({
-                                type: "cap",
-                                ck1: ck,
-                                ck2: null,
-                                text: `Day ${d} (${dObj.abbr}): Shift ${sh} has ${cnt} staff (max ${maxCap})`,
-                                overridden: ov
-                            });
                         }
                     });
                 });
@@ -2613,9 +2562,7 @@
                             if (cMap && typeof cMap[dObj.day] === "number") val += cMap[dObj.day];
                         });
                         const isZeroCoreAlert = isCore && val === 0;
-                        const maxCap = isCore ? capStaffMap[codeStr] : null;
                         const minReq = isCore ? minStaffMap[codeStr] : 0;
-                        const isOverCap = Boolean(isCore && maxCap && val > maxCap);
                         const isUnderMin = Boolean(isCore && val > 0 && minReq > 0 && val < minReq && (totalPerDay[dObj.day] || 0) > 0);
 
                         let cellBg = "#ffffff", cellText = "#000000", statusCls = "", statusTip = "";
@@ -2625,11 +2572,6 @@
                             statusCls = "counter-zero-alert";
                             cellFont = "text-xs sm:text-sm font-black";
                             statusTip = `Day ${dObj.day}: 0 staff on Shift ${codeStr}!`;
-                        } else if (isOverCap) {
-                            cellBg = "#fecaca"; cellText = "#991b1b";
-                            statusCls = "counter-over-cap";
-                            cellFont = "text-xs sm:text-sm font-black";
-                            statusTip = `Day ${dObj.day}: Over cap — Shift ${codeStr} has ${val} staff (max ${maxCap})`;
                         } else if (isUnderMin) {
                             cellBg = "#fef3c7"; cellText = "#92400e";
                             statusCls = "counter-under-min";
@@ -2922,8 +2864,6 @@
                 const daysList = getDaysInMonthKey(state.currentMonthKey);
                 const { alerts } = analyzeRosterAlerts(monthRec, daysList);
                 const badgeMap = {
-                    streak: { label: ">5 DAYS", cls: "bg-rose-100 text-rose-800 border-rose-300" },
-                    cap: { label: "SHIFT CAP", cls: "bg-rose-100 text-rose-800 border-rose-300" },
                     fatigue: { label: "C→A", cls: "bg-amber-100 text-amber-900 border-amber-300" },
                     conflict: { label: "CONFLICT", cls: "bg-purple-100 text-purple-900 border-purple-300" }
                 };
@@ -2938,7 +2878,7 @@
                             ${editable ? `<button type="button" data-action="toggle-alert-override" data-ck1="${escapeHtml(a.ck1)}" data-ck2="${escapeHtml(a.ck2 || "")}" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 font-extrabold text-slate-800 shrink-0 cursor-pointer">${a.overridden ? "Revoke" : "Override"}</button>` : ""}
                         </div>
                     `;
-                }).join("") || `<p class="text-emerald-700 font-bold">✅ All clear! No >5-day streaks, shift cap breaches, C→A fatigue, or conflicts this month.</p>`;
+                }).join("") || `<p class="text-emerald-700 font-bold">✅ All clear! No active C→A fatigue or conflict alerts this month.</p>`;
             }
 
             // Staff Summary Modal (Single Month, Full Year, All Scheduled Months, Custom Range)
@@ -3150,14 +3090,18 @@
                     return { min: mn, max: mx, avg: (sum / arr.length).toFixed(1) };
                 };
                 const rWork = calcRange(activeRows, "work");
+                const rA = calcRange(activeRows, "A");
                 const rC = calcRange(activeRows, "C");
                 const rWknd = calcRange(activeRows, "weekend");
-                const over5Count = rows.filter(r => r.maxStreak > MAX_CONSECUTIVE_WORK_DAYS).length;
 
                 kpiStrip.innerHTML = `
                     <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
                         <div class="text-[10px] font-bold text-slate-500">Work Days (Min–Max)</div>
                         <div class="text-sm font-black text-slate-900 mt-0.5">${rWork.min} – ${rWork.max} <span class="text-[10px] font-bold text-slate-500">(Avg ${rWork.avg})</span></div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200">
+                        <div class="text-[10px] font-bold text-amber-800">Morning Shifts A (Min–Max)</div>
+                        <div class="text-sm font-black text-amber-950 mt-0.5">${rA.min} – ${rA.max} <span class="text-[10px] font-bold text-amber-700">(Avg ${rA.avg})</span></div>
                     </div>
                     <div class="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
                         <div class="text-[10px] font-bold text-slate-600">Night Shifts C (Min–Max)</div>
@@ -3167,16 +3111,10 @@
                         <div class="text-[10px] font-bold text-indigo-700">Weekend Days (Min–Max)</div>
                         <div class="text-sm font-black text-indigo-950 mt-0.5">${rWknd.min} – ${rWknd.max} <span class="text-[10px] font-bold text-indigo-600">(Avg ${rWknd.avg})</span></div>
                     </div>
-                    <div class="p-2.5 rounded-xl ${over5Count > 0 ? "bg-rose-50 border-rose-200" : "bg-emerald-50 border-emerald-200"} border">
-                        <div class="text-[10px] font-bold ${over5Count > 0 ? "text-rose-700" : "text-emerald-700"}">Consecutive Run &gt; 5d</div>
-                        <div class="text-sm font-black ${over5Count > 0 ? "text-rose-900" : "text-emerald-900"} mt-0.5">${over5Count > 0 ? `⚠️ ${over5Count} Staff` : "✅ 0 Staff"}</div>
-                    </div>
                 `;
 
                 tbody.innerHTML = sorted.map(r => {
-                    const streakBadge = r.maxStreak > MAX_CONSECUTIVE_WORK_DAYS
-                        ? `<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 font-black">⚠️ ${r.maxStreak}</span>`
-                        : `<span class="font-extrabold text-slate-700">${r.maxStreak}</span>`;
+                    const streakBadge = `<span class="font-extrabold text-slate-700">${r.maxStreak}</span>`;
                     return `
                         <tr class="hover:bg-slate-50">
                             <td class="px-3 py-2 text-left font-extrabold text-slate-900 whitespace-nowrap">${escapeHtml(r.name)}</td>
