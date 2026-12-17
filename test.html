@@ -494,7 +494,7 @@
                         <div class="space-y-1.5">
                             <button type="button" data-action="open-fairness-modal"
                                 class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold border border-slate-200 transition cursor-pointer text-left">
-                                <span class="flex items-center gap-2.5"><span>📊</span><span>Staff Fairness Summary</span></span>
+                                <span class="flex items-center gap-2.5"><span>📊</span><span>Staff Summary</span></span>
                                 <span class="text-slate-400 text-[11px]">›</span>
                             </button>
                             <button type="button" data-action="open-sync-leaves"
@@ -1010,15 +1010,52 @@
         </div>
     </div>
 
-    <!-- Staff Fairness Summary Modal -->
+    <!-- Staff Summary Modal -->
     <div id="fairnessSummaryModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 no-print">
-        <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-3 text-xs">
+        <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-3 text-xs">
             <div class="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
                 <div>
-                    <h3 class="text-base font-extrabold text-slate-900">📊 Staff Fairness Summary</h3>
+                    <h3 class="text-base font-extrabold text-slate-900">📊 Staff Summary</h3>
                     <p id="fairnessMonthSubtitle" class="text-[11px] font-bold text-slate-500 mt-0.5"></p>
                 </div>
                 <button type="button" data-action="close-modal" data-modal="fairnessSummaryModal" class="px-2.5 py-1 rounded-lg hover:bg-slate-100 text-slate-500 font-bold text-xs cursor-pointer">✕</button>
+            </div>
+            <!-- Scope Switcher: Current Month / Full Year / All Scheduled Months / Custom Range -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200 shrink-0">
+                <div class="inline-flex items-center gap-1 flex-wrap" id="fairnessScopeButtons">
+                    <button type="button" data-action="set-fairness-scope" data-scope="month"
+                        class="fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer">
+                        This Month
+                    </button>
+                    <button type="button" data-action="set-fairness-scope" data-scope="year"
+                        class="fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer">
+                        Full Year
+                    </button>
+                    <button type="button" data-action="set-fairness-scope" data-scope="all"
+                        class="fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer">
+                        All Months
+                    </button>
+                    <button type="button" data-action="set-fairness-scope" data-scope="range"
+                        class="fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer">
+                        Custom Range
+                    </button>
+                </div>
+                <div id="fairnessYearPickerWrap" class="hidden flex items-center gap-1.5">
+                    <label for="fairnessYearSelect" class="text-[11px] font-bold text-slate-600">Year:</label>
+                    <select id="fairnessYearSelect" class="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-extrabold text-slate-900 cursor-pointer">
+                        <option value="2026">2026</option>
+                        <option value="2027">2027</option>
+                        <option value="2028">2028</option>
+                        <option value="2029">2029</option>
+                        <option value="2030">2030</option>
+                    </select>
+                </div>
+                <div id="fairnessRangePickerWrap" class="hidden flex items-center gap-1.5 flex-wrap">
+                    <label for="fairnessRangeFromSelect" class="text-[11px] font-bold text-slate-600">From:</label>
+                    <select id="fairnessRangeFromSelect" class="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-extrabold text-slate-900 cursor-pointer"></select>
+                    <label for="fairnessRangeToSelect" class="text-[11px] font-bold text-slate-600">To:</label>
+                    <select id="fairnessRangeToSelect" class="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-extrabold text-slate-900 cursor-pointer"></select>
+                </div>
             </div>
             <div id="fairnessKpiStrip" class="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0"></div>
             <div class="flex-1 overflow-auto custom-scrollbar rounded-xl border border-slate-200">
@@ -1027,13 +1064,14 @@
                         <tr>
                             <th data-action="sort-fairness" data-sort="name" class="px-3 py-2 text-left font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Employee ↕</th>
                             <th data-action="sort-fairness" data-sort="work" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Work ↕</th>
-                            <th data-action="sort-fairness" data-sort="off" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Off ↕</th>
+                            <th data-action="sort-fairness" data-sort="off" title="Empty rest cells only (excludes V and other leave codes)" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Off ↕</th>
                             <th data-action="sort-fairness" data-sort="A" class="px-2 py-2 font-extrabold text-amber-900 bg-amber-100/80 cursor-pointer hover:brightness-95 select-none">A ↕</th>
                             <th data-action="sort-fairness" data-sort="B" class="px-2 py-2 font-extrabold text-sky-900 bg-sky-100/80 cursor-pointer hover:brightness-95 select-none">B ↕</th>
                             <th data-action="sort-fairness" data-sort="C" class="px-2 py-2 font-extrabold text-slate-900 bg-slate-200/90 cursor-pointer hover:brightness-95 select-none">C ↕</th>
+                            <th data-action="sort-fairness" data-sort="D" class="px-2 py-2 font-extrabold text-orange-950 bg-orange-100/90 cursor-pointer hover:brightness-95 select-none">D ↕</th>
+                            <th data-action="sort-fairness" data-sort="V" title="Vacation official working days only (Sun–Thu, excluding Fri/Sat)" class="px-2 py-2 font-extrabold text-pink-950 bg-pink-100/90 cursor-pointer hover:brightness-95 select-none">V ↕</th>
                             <th data-action="sort-fairness" data-sort="other" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Other ↕</th>
-                            <th data-action="sort-fairness" data-sort="weekend" class="px-2 py-2 font-extrabold text-indigo-900 cursor-pointer hover:bg-slate-200/70 select-none">Wknd ↕</th>
-                            <th data-action="sort-fairness" data-sort="maxStreak" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Max Run ↕</th>
+                            <th data-action="sort-fairness" data-sort="fullWeekendsOff" title="Complete Fri + Sat rest weekends (both empty/Off)" class="px-2 py-2 font-extrabold text-emerald-900 bg-emerald-100/70 cursor-pointer hover:brightness-95 select-none whitespace-nowrap">Wknd Off ↕</th>
                         </tr>
                     </thead>
                     <tbody id="fairnessTableBody" class="divide-y divide-slate-100"></tbody>
@@ -1796,66 +1834,37 @@
 
                 const alerts = [], flags = {};
                 const ensureFlag = (ck) => {
-                    if (!flags[ck]) flags[ck] = { fatigue: false, conflict: false, streak: false, overridden: false, reasons: [] };
+                    if (!flags[ck]) flags[ck] = { fatigue: false, conflict: false, overridden: false, reasons: [] };
                     return flags[ck];
                 };
 
-                // 1. Fatigue C -> A (<= 2 rest days) & 2. Max Consecutive Work Days (> 5, cross-month aware)
+                // 1. Fatigue C -> A (<= 2 rest days, cross-month aware)
                 state.employees.forEach(emp => {
                     const empAssign = (monthRec.assignments && monthRec.assignments[String(emp.id)]) || {};
                     const prevAssign = (prevRec.assignments && prevRec.assignments[String(emp.id)]) || {};
-
-                    // Trailing consecutive work streak from previous month
-                    let streak = 0;
-                    for (let back = 0; back < 10; back++) {
-                        const pDay = prevDaysCount - back;
-                        if (pDay < 1) break;
-                        const pCode = prevAssign[String(pDay)] || "";
-                        if (isWorkDayCode(pCode)) streak++;
-                        else break;
-                    }
-
                     daysList.forEach(dObj => {
                         const d = dObj.day;
                         const codeToday = String(empAssign[String(d)] || "").trim().toUpperCase();
-
-                        // Consecutive work days check
-                        if (isWorkDayCode(codeToday)) {
-                            streak++;
-                            if (streak > MAX_CONSECUTIVE_WORK_DAYS) {
-                                const ck = emp.id + "_" + d, fl = ensureFlag(ck);
-                                fl.streak = true;
-                                fl.overridden = Boolean(monthRec.overrides && monthRec.overrides[ck]);
-                                const reason = `Day ${d}: ${streak} consecutive work days (max ${MAX_CONSECUTIVE_WORK_DAYS})`;
-                                fl.reasons.push(reason);
-                                alerts.push({ type: "streak", ck1: ck, ck2: null, text: `${emp.name} — ${reason}`, overridden: fl.overridden });
-                            }
-                        } else {
-                            streak = 0;
+                        if (codeToday !== "A") return;
+                        let restDays = 0, foundC = false;
+                        for (let back = 1; back <= 3; back++) {
+                            const checkD = d - back;
+                            const code = checkD >= 1 ? (empAssign[String(checkD)] || "") : (prevAssign[String(prevDaysCount + checkD)] || "");
+                            if (code === "C") { foundC = true; break; }
+                            if (!code) restDays++; else break;
                         }
-
-                        // C -> A fatigue check
-                        if (codeToday === "A") {
-                            let restDays = 0, foundC = false;
-                            for (let back = 1; back <= 3; back++) {
-                                const checkD = d - back;
-                                const code = checkD >= 1 ? (empAssign[String(checkD)] || "") : (prevAssign[String(prevDaysCount + checkD)] || "");
-                                if (code === "C") { foundC = true; break; }
-                                if (!code) restDays++; else break;
-                            }
-                            if (foundC && restDays <= 2) {
-                                const ck = emp.id + "_" + d, fl = ensureFlag(ck);
-                                fl.fatigue = true;
-                                fl.overridden = Boolean(monthRec.overrides && monthRec.overrides[ck]);
-                                const reason = `Day ${d}: C → A after ${restDays} rest day(s)`;
-                                fl.reasons.push(reason);
-                                alerts.push({ type: "fatigue", ck1: ck, ck2: null, text: `${emp.name} — ${reason}`, overridden: fl.overridden });
-                            }
+                        if (foundC && restDays <= 2) {
+                            const ck = emp.id + "_" + d, fl = ensureFlag(ck);
+                            fl.fatigue = true;
+                            fl.overridden = Boolean(monthRec.overrides && monthRec.overrides[ck]);
+                            const reason = `Day ${d}: C → A after ${restDays} rest day(s)`;
+                            fl.reasons.push(reason);
+                            alerts.push({ type: "fatigue", ck1: ck, ck2: null, text: `${emp.name} — ${reason}`, overridden: fl.overridden });
                         }
                     });
                 });
 
-                // 3. Non-coincidence (separation) rules
+                // 2. Non-coincidence (separation) rules
                 (state.separationRules || []).forEach(rule => {
                     const a1 = (monthRec.assignments && monthRec.assignments[String(rule.emp1)]) || {};
                     const a2 = (monthRec.assignments && monthRec.assignments[String(rule.emp2)]) || {};
@@ -1869,28 +1878,6 @@
                             f1.conflict = true; f1.overridden = ov; f1.reasons.push(`Conflict with ${e2.name} on Shift ${c1}`);
                             f2.conflict = true; f2.overridden = ov; f2.reasons.push(`Conflict with ${e1.name} on Shift ${c1}`);
                             alerts.push({ type: "conflict", ck1: ck1, ck2: ck2, text: "Day " + d + " (Shift " + c1 + "): " + e1.name + " & " + e2.name + " scheduled together", overridden: ov });
-                        }
-                    });
-                });
-
-                // 4. Daily Shift Staff Cap Checks (A <= 5, B <= 6, C <= 6)
-                const { codePerDay } = computeDailyCounters(daysList, monthRec);
-                const capLimits = { A: HARD_MAX_STAFF_A, B: DEFAULT_AUTO_MAX_BC, C: DEFAULT_AUTO_MAX_BC };
-                daysList.forEach(dObj => {
-                    const d = dObj.day;
-                    CORE_COUNTER_CODES.forEach(sh => {
-                        const cnt = (codePerDay[sh] && typeof codePerDay[sh][d] === "number") ? codePerDay[sh][d] : 0;
-                        const maxCap = capLimits[sh];
-                        if (cnt > maxCap) {
-                            const ck = "cap_" + sh + "_" + d;
-                            const ov = Boolean(monthRec.overrides && monthRec.overrides[ck]);
-                            alerts.push({
-                                type: "cap",
-                                ck1: ck,
-                                ck2: null,
-                                text: `Day ${d} (${dObj.abbr}): Shift ${sh} has ${cnt} staff (max ${maxCap})`,
-                                overridden: ov
-                            });
                         }
                     });
                 });
@@ -2580,9 +2567,7 @@
                             if (cMap && typeof cMap[dObj.day] === "number") val += cMap[dObj.day];
                         });
                         const isZeroCoreAlert = isCore && val === 0;
-                        const maxCap = isCore ? capStaffMap[codeStr] : null;
                         const minReq = isCore ? minStaffMap[codeStr] : 0;
-                        const isOverCap = Boolean(isCore && maxCap && val > maxCap);
                         const isUnderMin = Boolean(isCore && val > 0 && minReq > 0 && val < minReq && (totalPerDay[dObj.day] || 0) > 0);
 
                         let cellBg = "#ffffff", cellText = "#000000", statusCls = "", statusTip = "";
@@ -2592,11 +2577,6 @@
                             statusCls = "counter-zero-alert";
                             cellFont = "text-xs sm:text-sm font-black";
                             statusTip = `Day ${dObj.day}: 0 staff on Shift ${codeStr}!`;
-                        } else if (isOverCap) {
-                            cellBg = "#fecaca"; cellText = "#991b1b";
-                            statusCls = "counter-over-cap";
-                            cellFont = "text-xs sm:text-sm font-black";
-                            statusTip = `Day ${dObj.day}: Over cap — Shift ${codeStr} has ${val} staff (max ${maxCap})`;
                         } else if (isUnderMin) {
                             cellBg = "#fef3c7"; cellText = "#92400e";
                             statusCls = "counter-under-min";
@@ -2889,8 +2869,6 @@
                 const daysList = getDaysInMonthKey(state.currentMonthKey);
                 const { alerts } = analyzeRosterAlerts(monthRec, daysList);
                 const badgeMap = {
-                    streak: { label: ">5 DAYS", cls: "bg-rose-100 text-rose-800 border-rose-300" },
-                    cap: { label: "SHIFT CAP", cls: "bg-rose-100 text-rose-800 border-rose-300" },
                     fatigue: { label: "C→A", cls: "bg-amber-100 text-amber-900 border-amber-300" },
                     conflict: { label: "CONFLICT", cls: "bg-purple-100 text-purple-900 border-purple-300" }
                 };
@@ -2905,56 +2883,226 @@
                             ${editable ? `<button type="button" data-action="toggle-alert-override" data-ck1="${escapeHtml(a.ck1)}" data-ck2="${escapeHtml(a.ck2 || "")}" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 font-extrabold text-slate-800 shrink-0 cursor-pointer">${a.overridden ? "Revoke" : "Override"}</button>` : ""}
                         </div>
                     `;
-                }).join("") || `<p class="text-emerald-700 font-bold">✅ All clear! No >5-day streaks, shift cap breaches, C→A fatigue, or conflicts this month.</p>`;
+                }).join("") || `<p class="text-emerald-700 font-bold">✅ All clear! No active C→A fatigue or conflict alerts this month.</p>`;
             }
 
-            // Staff Fairness Summary Modal
+            // Staff Summary Modal (Single Month, Full Year, All Scheduled Months, Custom Range)
             let fairnessSortState = { key: "default", dir: 1 };
+            let fairnessScopeState = { scope: "month", year: "2026", fromKey: "2026-12", toKey: "2026-12" };
 
-            function computeStaffFairnessRows(monthRec, daysList) {
-                const { year, monthIndex } = parseMonthKey(state.currentMonthKey);
-                const prevDate = new Date(year, monthIndex - 1, 1);
-                const prevKey = prevDate.getFullYear() + "-" + String(prevDate.getMonth() + 1).padStart(2, "0");
-                const prevDaysCount = new Date(year, monthIndex, 0).getDate();
-                const prevRec = getPreviousMonthSource(prevKey).record || { assignments: {} };
-
-                return state.employees.map((emp, idx) => {
-                    const empAssign = (monthRec.assignments && monthRec.assignments[String(emp.id)]) || {};
-                    const prevAssign = (prevRec.assignments && prevRec.assignments[String(emp.id)]) || {};
-                    let work = 0, off = 0, cntA = 0, cntB = 0, cntC = 0, other = 0, weekend = 0;
-                    const otherBreakdown = {};
-
-                    // Trailing streak from previous month
-                    let curStreak = 0, maxStreak = 0;
-                    for (let back = 0; back < 10; back++) {
-                        const pDay = prevDaysCount - back;
-                        if (pDay < 1) break;
-                        if (isWorkDayCode(prevAssign[String(pDay)] || "")) curStreak++;
-                        else break;
+            function monthRecHasAnyShifts(rec) {
+                if (!rec || !rec.assignments) return false;
+                const empKeys = Object.keys(rec.assignments);
+                for (let i = 0; i < empKeys.length; i++) {
+                    const row = rec.assignments[empKeys[i]];
+                    if (!row || typeof row !== "object") continue;
+                    const dayKeys = Object.keys(row);
+                    for (let j = 0; j < dayKeys.length; j++) {
+                        if (String(row[dayKeys[j]] || "").trim()) return true;
                     }
+                }
+                return false;
+            }
 
-                    daysList.forEach(dObj => {
-                        const code = String(empAssign[String(dObj.day)] || "").trim().toUpperCase();
-                        if (isWorkDayCode(code)) {
-                            work++;
-                            curStreak++;
-                            if (curStreak > maxStreak) maxStreak = curStreak;
-                            if (dObj.isWeekend) weekend++;
+            function getAllRosterMonthKeysList() {
+                const keys = [];
+                for (let y = 2026; y <= 2030; y++) {
+                    const startM = (y === 2026) ? 12 : 1;
+                    for (let m = startM; m <= 12; m++) {
+                        keys.push(y + "-" + String(m).padStart(2, "0"));
+                    }
+                }
+                // Include any extra month keys present in state.months (just in case)
+                Object.keys(state.months || {}).forEach(k => {
+                    if (/^\d{4}-\d{2}$/.test(k) && !keys.includes(k)) keys.push(k);
+                });
+                keys.sort();
+                return keys;
+            }
+
+            function getScheduledMonthKeys() {
+                return Object.keys(state.months || {})
+                    .filter(k => /^\d{4}-\d{2}$/.test(k) && monthRecHasAnyShifts(state.months[k]))
+                    .sort();
+            }
+
+            function getPrevCalendarMonthKey(monthKey) {
+                const { year, monthIndex } = parseMonthKey(monthKey);
+                const prevDate = new Date(year, monthIndex - 1, 1);
+                return prevDate.getFullYear() + "-" + String(prevDate.getMonth() + 1).padStart(2, "0");
+            }
+
+            function resolveStaffSummaryTargetMonths() {
+                const sc = fairnessScopeState.scope;
+                if (sc === "month") {
+                    const rec = (state.viewingArchive && state.viewingArchive.monthRecord)
+                        ? normalizeMonthRecord(state.viewingArchive.monthRecord, state.viewingArchive.version)
+                        : ensureMonthRecord(state.currentMonthKey);
+                    return {
+                        entries: [{ monthKey: state.currentMonthKey, monthRec: rec }],
+                        label: `${formatMonthBadge(state.currentMonthKey)} / ${rec.version || "V1"}`
+                    };
+                }
+
+                const scheduledKeys = getScheduledMonthKeys();
+                if (sc === "year") {
+                    const yr = String(fairnessScopeState.year || state.currentMonthKey.slice(0, 4));
+                    const yearKeys = scheduledKeys.filter(k => k.startsWith(yr + "-"));
+                    return {
+                        entries: yearKeys.map(k => ({ monthKey: k, monthRec: ensureMonthRecord(k) })),
+                        label: yearKeys.length > 0
+                            ? `Year ${yr} • ${yearKeys.length} Scheduled Month(s) (${formatMonthBadge(yearKeys[0])}${yearKeys.length > 1 ? " – " + formatMonthBadge(yearKeys[yearKeys.length - 1]) : ""})`
+                            : `Year ${yr} • No scheduled months yet`
+                    };
+                }
+
+                if (sc === "all") {
+                    const keys = scheduledKeys.length > 0 ? scheduledKeys : [state.currentMonthKey];
+                    return {
+                        entries: keys.map(k => ({ monthKey: k, monthRec: ensureMonthRecord(k) })),
+                        label: scheduledKeys.length > 0
+                            ? `All Scheduled Months (${scheduledKeys.length}: ${formatMonthBadge(scheduledKeys[0])}${scheduledKeys.length > 1 ? " – " + formatMonthBadge(scheduledKeys[scheduledKeys.length - 1]) : ""})`
+                            : `All Months (showing ${formatMonthBadge(state.currentMonthKey)})`
+                    };
+                }
+
+                // Custom range
+                const allKeys = getAllRosterMonthKeysList();
+                let fromK = fairnessScopeState.fromKey || state.currentMonthKey;
+                let toK = fairnessScopeState.toKey || fromK;
+                if (fromK > toK) { const tmp = fromK; fromK = toK; toK = tmp; }
+                const rangeKeys = allKeys.filter(k => k >= fromK && k <= toK);
+                return {
+                    entries: rangeKeys.map(k => ({ monthKey: k, monthRec: state.months[k] ? ensureMonthRecord(k) : { assignments: {} } })),
+                    label: `Range: ${formatMonthBadge(fromK)} → ${formatMonthBadge(toK)} (${rangeKeys.length} Month${rangeKeys.length === 1 ? "" : "s"})`
+                };
+            }
+
+            function getNextCalendarMonthKey(monthKey) {
+                const { year, monthIndex } = parseMonthKey(monthKey);
+                const nextDate = new Date(year, monthIndex + 1, 1);
+                return nextDate.getFullYear() + "-" + String(nextDate.getMonth() + 1).padStart(2, "0");
+            }
+
+            function computeStaffSummaryRows(entries) {
+                if (!entries || entries.length === 0) {
+                    return {
+                        totalDays: 0,
+                        totalWeekends: 0,
+                        rows: state.employees.map((emp, idx) => ({
+                            idx, id: emp.id, name: emp.name, work: 0, off: 0, A: 0, B: 0, C: 0, D: 0, V: 0, other: 0, otherTitle: "", fullWeekendsOff: 0, weekendsOffTitle: "None"
+                        }))
+                    };
+                }
+
+                // Precompute daysList and map monthKey -> monthRec for exact Fri+Sat weekend pairing
+                const prepared = entries.map(entry => ({
+                    ...entry,
+                    daysList: getDaysInMonthKey(entry.monthKey)
+                }));
+                const entryByKey = new Map();
+                prepared.forEach(p => entryByKey.set(p.monthKey, p));
+                const totalDays = prepared.reduce((sum, p) => sum + p.daysList.length, 0);
+
+                // Collect every unique complete Fri + Sat weekend anchored on Friday (zero double-counting across months)
+                const weekendPairs = [];
+                prepared.forEach(p => {
+                    const mLabel = formatMonthBadge(p.monthKey);
+                    p.daysList.forEach(dObj => {
+                        if (dObj.dow !== 5) return; // Anchor each full weekend on Friday (5)
+                        if (dObj.day < p.daysList.length) {
+                            weekendPairs.push({
+                                friRec: p.monthRec,
+                                friDay: dObj.day,
+                                satRec: p.monthRec,
+                                satDay: dObj.day + 1,
+                                label: `${mLabel} ${dObj.day}–${dObj.day + 1}`
+                            });
                         } else {
-                            off++;
-                            curStreak = 0;
-                        }
-                        if (code === "A") cntA++;
-                        else if (code === "B") cntB++;
-                        else if (code === "C") cntC++;
-                        else if (code) {
-                            other++;
-                            otherBreakdown[code] = (otherBreakdown[code] || 0) + 1;
+                            // Friday is the last day of this month -> Saturday is Day 1 of the next calendar month
+                            const nextKey = getNextCalendarMonthKey(p.monthKey);
+                            let satRec = null;
+                            if (entryByKey.has(nextKey)) {
+                                satRec = entryByKey.get(nextKey).monthRec;
+                            } else if (state.months[nextKey] && monthRecHasAnyShifts(state.months[nextKey])) {
+                                satRec = state.months[nextKey];
+                            }
+                            if (satRec) {
+                                weekendPairs.push({
+                                    friRec: p.monthRec,
+                                    friDay: dObj.day,
+                                    satRec: satRec,
+                                    satDay: 1,
+                                    label: `${mLabel} ${dObj.day} – ${formatMonthBadge(nextKey)} 1`
+                                });
+                            }
                         }
                     });
-                    const otherTitle = Object.keys(otherBreakdown).map(k => `${k}:${otherBreakdown[k]}`).join(", ");
-                    return { idx, id: emp.id, name: emp.name, work, off, A: cntA, B: cntB, C: cntC, other, otherTitle, weekend, maxStreak };
                 });
+
+                const rows = state.employees.map((emp, idx) => {
+                    const empKey = String(emp.id);
+                    let work = 0, off = 0, cntA = 0, cntB = 0, cntC = 0, cntD = 0, cntV = 0, cntVWknd = 0, other = 0;
+                    const otherBreakdown = {};
+
+                    prepared.forEach(p => {
+                        const empAssign = (p.monthRec.assignments && p.monthRec.assignments[empKey]) || {};
+                        p.daysList.forEach(dObj => {
+                            const code = String(empAssign[String(dObj.day)] || "").trim().toUpperCase();
+                            if (!code) off++; // Off is strictly the empty square only
+                            else if (isWorkDayCode(code)) work++;
+
+                            if (code === "A") cntA++;
+                            else if (code === "B") cntB++;
+                            else if (code === "C") cntC++;
+                            else if (code === "D") cntD++;
+                            else if (code === "V") {
+                                // Count Vacation ONLY on official working days (Sun–Thu), excluding Fri/Sat weekends
+                                if (!dObj.isWeekend) cntV++;
+                                else cntVWknd++;
+                            } else if (code) {
+                                other++;
+                                otherBreakdown[code] = (otherBreakdown[code] || 0) + 1;
+                            }
+                        });
+                    });
+
+                    let fullWeekendsOff = 0;
+                    const weekendsOffLabels = [];
+                    weekendPairs.forEach(wp => {
+                        const friAssign = (wp.friRec.assignments && wp.friRec.assignments[empKey]) || {};
+                        const satAssign = (wp.satRec.assignments && wp.satRec.assignments[empKey]) || {};
+                        const friCode = String(friAssign[String(wp.friDay)] || "").trim().toUpperCase();
+                        const satCode = String(satAssign[String(wp.satDay)] || "").trim().toUpperCase();
+                        if (!friCode && !satCode) {
+                            fullWeekendsOff++;
+                            weekendsOffLabels.push(wp.label);
+                        }
+                    });
+
+                    const otherTitle = Object.keys(otherBreakdown).map(k => `${k}:${otherBreakdown[k]}`).join(", ");
+                    const vTitle = cntVWknd > 0
+                        ? `${cntV} working day(s) Sun–Thu (excluded ${cntVWknd} Fri/Sat V cell${cntVWknd === 1 ? "" : "s"})`
+                        : `${cntV} working day(s) Sun–Thu`;
+                    const weekendsOffTitle = weekendsOffLabels.length > 0 ? weekendsOffLabels.join(" | ") : "No complete Fri+Sat Off weekends";
+                    return { idx, id: emp.id, name: emp.name, work, off, A: cntA, B: cntB, C: cntC, D: cntD, V: cntV, vTitle, other, otherTitle, fullWeekendsOff, weekendsOffTitle };
+                });
+
+                return { totalDays, totalWeekends: weekendPairs.length, rows };
+            }
+
+            function syncFairnessScopeControlsUI() {
+                const sc = fairnessScopeState.scope;
+                document.querySelectorAll(".fairness-scope-btn").forEach(btn => {
+                    const active = btn.dataset.scope === sc;
+                    btn.className = active
+                        ? "fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-slate-900 text-white shadow-2xs transition cursor-pointer"
+                        : "fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer";
+                });
+                const yearWrap = document.getElementById("fairnessYearPickerWrap");
+                const rangeWrap = document.getElementById("fairnessRangePickerWrap");
+                if (yearWrap) yearWrap.classList.toggle("hidden", sc !== "year");
+                if (rangeWrap) rangeWrap.classList.toggle("hidden", sc !== "range");
             }
 
             function renderFairnessSummaryTable() {
@@ -2964,13 +3112,14 @@
                 const subtitle = document.getElementById("fairnessMonthSubtitle");
                 if (!tbody || !tfoot || !kpiStrip) return;
 
-                const monthRec = (state.viewingArchive && state.viewingArchive.monthRecord)
-                    ? normalizeMonthRecord(state.viewingArchive.monthRecord, state.viewingArchive.version)
-                    : ensureMonthRecord(state.currentMonthKey);
-                const daysList = getDaysInMonthKey(state.currentMonthKey);
-                if (subtitle) subtitle.textContent = `${formatMonthBadge(state.currentMonthKey)} / ${monthRec.version || "V1"} • ${state.employees.length} Staff (${daysList.length} days)`;
+                syncFairnessScopeControlsUI();
+                const { entries, label } = resolveStaffSummaryTargetMonths();
+                const { totalDays, totalWeekends, rows } = computeStaffSummaryRows(entries);
 
-                const rows = computeStaffFairnessRows(monthRec, daysList);
+                if (subtitle) {
+                    subtitle.textContent = `${label} • ${state.employees.length} Staff (${totalDays} days · ${totalWeekends} Full Weekends)`;
+                }
+
                 const sorted = [...rows];
                 if (fairnessSortState.key !== "default") {
                     const k = fairnessSortState.key, dir = fairnessSortState.dir;
@@ -2989,34 +3138,30 @@
                     return { min: mn, max: mx, avg: (sum / arr.length).toFixed(1) };
                 };
                 const rWork = calcRange(activeRows, "work");
+                const rA = calcRange(activeRows, "A");
                 const rC = calcRange(activeRows, "C");
-                const rWknd = calcRange(activeRows, "weekend");
-                const over5Count = rows.filter(r => r.maxStreak > MAX_CONSECUTIVE_WORK_DAYS).length;
+                const rWkndOff = calcRange(activeRows, "fullWeekendsOff");
 
                 kpiStrip.innerHTML = `
                     <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
                         <div class="text-[10px] font-bold text-slate-500">Work Days (Min–Max)</div>
                         <div class="text-sm font-black text-slate-900 mt-0.5">${rWork.min} – ${rWork.max} <span class="text-[10px] font-bold text-slate-500">(Avg ${rWork.avg})</span></div>
                     </div>
+                    <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200">
+                        <div class="text-[10px] font-bold text-amber-800">Morning Shifts A (Min–Max)</div>
+                        <div class="text-sm font-black text-amber-950 mt-0.5">${rA.min} – ${rA.max} <span class="text-[10px] font-bold text-amber-700">(Avg ${rA.avg})</span></div>
+                    </div>
                     <div class="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
                         <div class="text-[10px] font-bold text-slate-600">Night Shifts C (Min–Max)</div>
                         <div class="text-sm font-black text-slate-900 mt-0.5">${rC.min} – ${rC.max} <span class="text-[10px] font-bold text-slate-500">(Avg ${rC.avg})</span></div>
                     </div>
-                    <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200">
-                        <div class="text-[10px] font-bold text-indigo-700">Weekend Days (Min–Max)</div>
-                        <div class="text-sm font-black text-indigo-950 mt-0.5">${rWknd.min} – ${rWknd.max} <span class="text-[10px] font-bold text-indigo-600">(Avg ${rWknd.avg})</span></div>
-                    </div>
-                    <div class="p-2.5 rounded-xl ${over5Count > 0 ? "bg-rose-50 border-rose-200" : "bg-emerald-50 border-emerald-200"} border">
-                        <div class="text-[10px] font-bold ${over5Count > 0 ? "text-rose-700" : "text-emerald-700"}">Consecutive Run &gt; 5d</div>
-                        <div class="text-sm font-black ${over5Count > 0 ? "text-rose-900" : "text-emerald-900"} mt-0.5">${over5Count > 0 ? `⚠️ ${over5Count} Staff` : "✅ 0 Staff"}</div>
+                    <div class="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200">
+                        <div class="text-[10px] font-bold text-emerald-800">Full Wknds Off (Fri+Sat)</div>
+                        <div class="text-sm font-black text-emerald-950 mt-0.5">${rWkndOff.min} – ${rWkndOff.max} <span class="text-[10px] font-bold text-emerald-700">(Avg ${rWkndOff.avg} / ${totalWeekends})</span></div>
                     </div>
                 `;
 
-                tbody.innerHTML = sorted.map(r => {
-                    const streakBadge = r.maxStreak > MAX_CONSECUTIVE_WORK_DAYS
-                        ? `<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 font-black">⚠️ ${r.maxStreak}</span>`
-                        : `<span class="font-extrabold text-slate-700">${r.maxStreak}</span>`;
-                    return `
+                tbody.innerHTML = sorted.map(r => `
                         <tr class="hover:bg-slate-50">
                             <td class="px-3 py-2 text-left font-extrabold text-slate-900 whitespace-nowrap">${escapeHtml(r.name)}</td>
                             <td class="px-2 py-2 font-black text-slate-900">${r.work}</td>
@@ -3024,15 +3169,14 @@
                             <td class="px-2 py-2 font-extrabold bg-amber-50/60 text-amber-950">${r.A}</td>
                             <td class="px-2 py-2 font-extrabold bg-sky-50/60 text-sky-950">${r.B}</td>
                             <td class="px-2 py-2 font-extrabold bg-slate-100/70 text-slate-900">${r.C}</td>
+                            <td class="px-2 py-2 font-extrabold bg-orange-50/70 text-orange-950">${r.D}</td>
+                            <td class="px-2 py-2 font-extrabold bg-pink-50/70 text-pink-950" title="${escapeHtml(r.vTitle || "")}">${r.V}</td>
                             <td class="px-2 py-2 font-bold text-slate-600" title="${escapeHtml(r.otherTitle || "None")}">${r.other || "—"}</td>
-                            <td class="px-2 py-2 font-extrabold text-indigo-900">${r.weekend}</td>
-                            <td class="px-2 py-2">${streakBadge}</td>
+                            <td class="px-2 py-2 font-black bg-emerald-50/60 text-emerald-900" title="${escapeHtml(r.weekendsOffTitle)}">${r.fullWeekendsOff}</td>
                         </tr>
-                    `;
-                }).join("");
+                    `).join("");
 
                 const avgOf = (k) => rows.length ? (rows.reduce((s, r) => s + (r[k] || 0), 0) / rows.length).toFixed(1) : "0.0";
-                const maxRunAll = rows.reduce((m, r) => Math.max(m, r.maxStreak), 0);
                 tfoot.innerHTML = `
                     <tr>
                         <td class="px-3 py-2 text-left">Team Average (${rows.length})</td>
@@ -3041,15 +3185,45 @@
                         <td class="px-2 py-2">${avgOf("A")}</td>
                         <td class="px-2 py-2">${avgOf("B")}</td>
                         <td class="px-2 py-2">${avgOf("C")}</td>
+                        <td class="px-2 py-2">${avgOf("D")}</td>
+                        <td class="px-2 py-2">${avgOf("V")}</td>
                         <td class="px-2 py-2">${avgOf("other")}</td>
-                        <td class="px-2 py-2">${avgOf("weekend")}</td>
-                        <td class="px-2 py-2">Max ${maxRunAll}</td>
+                        <td class="px-2 py-2">${avgOf("fullWeekendsOff")}</td>
                     </tr>
                 `;
             }
 
             function openFairnessSummaryModal() {
                 fairnessSortState = { key: "default", dir: 1 };
+                const curYear = state.currentMonthKey.slice(0, 4);
+                const scheduledKeys = getScheduledMonthKeys();
+                const allKeys = getAllRosterMonthKeysList();
+                const scheduledSet = new Set(scheduledKeys);
+
+                fairnessScopeState = {
+                    scope: "month",
+                    year: curYear,
+                    fromKey: scheduledKeys.length > 0 ? scheduledKeys[0] : state.currentMonthKey,
+                    toKey: scheduledKeys.length > 0 ? scheduledKeys[scheduledKeys.length - 1] : state.currentMonthKey
+                };
+
+                const yearSel = document.getElementById("fairnessYearSelect");
+                if (yearSel) {
+                    const years = [...new Set(["2026", "2027", "2028", "2029", "2030", curYear, ...scheduledKeys.map(k => k.slice(0, 4))])].sort();
+                    yearSel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join("");
+                    yearSel.value = curYear;
+                }
+
+                const fromSel = document.getElementById("fairnessRangeFromSelect");
+                const toSel = document.getElementById("fairnessRangeToSelect");
+                if (fromSel && toSel) {
+                    const opts = allKeys.map(k => `<option value="${k}">${escapeHtml(formatMonthBadge(k))}${scheduledSet.has(k) ? " ●" : ""}</option>`).join("");
+                    fromSel.innerHTML = opts;
+                    toSel.innerHTML = opts;
+                    fromSel.value = fairnessScopeState.fromKey;
+                    toSel.value = fairnessScopeState.toKey;
+                }
+
                 renderFairnessSummaryTable();
                 openModal("fairnessSummaryModal");
             }
@@ -5036,6 +5210,13 @@
                     openModal("rulesAlertsModal");
                 }
                 else if (action === "open-fairness-modal" && state.isAdmin) openFairnessSummaryModal();
+                else if (action === "set-fairness-scope" && state.isAdmin) {
+                    const sc = actionEl.dataset.scope;
+                    if (sc && ["month", "year", "all", "range"].includes(sc)) {
+                        fairnessScopeState.scope = sc;
+                        renderFairnessSummaryTable();
+                    }
+                }
                 else if (action === "sort-fairness" && state.isAdmin) {
                     const col = actionEl.dataset.sort;
                     if (col) {
@@ -5211,7 +5392,38 @@
                 else if (action === "export-csv") exportMonthlyCSV();
             });
 
-            // Live validation & preview listeners for Publish Version Guard & Quick Swap Modals
+            // Live validation & preview listeners for Publish Version Guard, Staff Summary Scope & Quick Swap Modals
+            const fairnessYearSelEl = document.getElementById("fairnessYearSelect");
+            if (fairnessYearSelEl) {
+                fairnessYearSelEl.addEventListener("change", function () {
+                    fairnessScopeState.year = fairnessYearSelEl.value;
+                    fairnessScopeState.scope = "year";
+                    renderFairnessSummaryTable();
+                });
+            }
+            const fairnessFromSelEl = document.getElementById("fairnessRangeFromSelect");
+            const fairnessToSelEl = document.getElementById("fairnessRangeToSelect");
+            if (fairnessFromSelEl && fairnessToSelEl) {
+                fairnessFromSelEl.addEventListener("change", function () {
+                    fairnessScopeState.fromKey = fairnessFromSelEl.value;
+                    if (fairnessToSelEl.value < fairnessFromSelEl.value) {
+                        fairnessToSelEl.value = fairnessFromSelEl.value;
+                        fairnessScopeState.toKey = fairnessToSelEl.value;
+                    }
+                    fairnessScopeState.scope = "range";
+                    renderFairnessSummaryTable();
+                });
+                fairnessToSelEl.addEventListener("change", function () {
+                    fairnessScopeState.toKey = fairnessToSelEl.value;
+                    if (fairnessFromSelEl.value > fairnessToSelEl.value) {
+                        fairnessFromSelEl.value = fairnessToSelEl.value;
+                        fairnessScopeState.fromKey = fairnessFromSelEl.value;
+                    }
+                    fairnessScopeState.scope = "range";
+                    renderFairnessSummaryTable();
+                });
+            }
+
             const pubVerInputEl = document.getElementById("publishVersionInput");
             if (pubVerInputEl) {
                 pubVerInputEl.addEventListener("input", updatePublishModalValidation);
