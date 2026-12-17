@@ -96,10 +96,18 @@
 
         .synced-leave-cell { box-shadow: inset 0 3px 0 0 #2563eb; }
         .alert-ring-cell { outline: 2.5px solid #dc2626; outline-offset: -2.5px; }
+        .selected-edit-cell { outline: 3px solid #2563eb !important; outline-offset: -2.5px; z-index: 4; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25); }
+        .paint-mode-active-card { box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.45) !important; border-color: #6366f1 !important; }
         .prev-week-cell { opacity: 0.78; cursor: not-allowed; }
 
         tr.emp-row-dragging { opacity: 0.4; background-color: #dbeafe !important; }
         tr.emp-row-drag-over td { border-top: 3.5px solid #2563eb !important; }
+
+        @media print {
+            .selected-edit-cell { outline: none !important; box-shadow: none !important; }
+            .paint-mode-active-card { box-shadow: none !important; }
+        }
+        #unifiedRosterWrapper.pdf-exporting .selected-edit-cell { outline: none !important; box-shadow: none !important; }
 
         @media print {
             @page { size: A4 landscape; margin: 6mm; }
@@ -233,6 +241,9 @@
     <div id="protectedAppShell" class="hidden min-h-screen flex flex-col">
         <!-- Toast Container -->
         <div id="toastContainer" class="fixed bottom-4 right-3 left-3 sm:left-auto sm:right-5 z-50 flex flex-col gap-2 sm:max-w-md pointer-events-none no-print"></div>
+
+        <!-- Quick Cell Picker (Safe Mode Tap/Click Popover & Mobile Bottom Sheet) -->
+        <div id="quickCellPicker" class="hidden fixed z-50 bg-white rounded-2xl border-2 border-slate-300 shadow-2xl p-3 no-print" style="min-width: 240px; max-width: 340px;"></div>
 
         <!-- Top Application Bar -->
         <header class="bg-white border-b border-slate-300 sticky top-0 z-30 shadow-xs no-print">
@@ -437,14 +448,14 @@
             </section>
 
             <!-- Admin Paint Brush & Layout Size Panel -->
-            <section id="adminPaintToolbar" class="hidden w-full max-w-[1660px] bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-300 shadow-xs space-y-2.5 no-print">
+            <section id="adminPaintToolbar" class="hidden w-full max-w-[1660px] bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-300 shadow-xs space-y-2.5 no-print transition-colors">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-2 flex-wrap">
-                        <span class="text-xs font-extrabold text-slate-800 shrink-0">Brush:</span>
+                        <span class="text-xs font-extrabold text-slate-800 shrink-0">Edit Mode:</span>
                         <div id="adminBrushPalette" class="flex items-center gap-1.5 flex-wrap"></div>
                     </div>
-                    <div class="text-[11px] font-medium text-slate-600 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
-                        <strong>Tip:</strong> Tap/drag cells to paint. Right-click to clear. <strong>Alt+Click</strong> to override alert.
+                    <div id="editModeTipBanner" class="text-[11px] font-bold text-emerald-900 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
+                        ✋ <strong>Safe Mode:</strong> Scroll freely. Tap cell to pick shift (or type on keyboard). Select a brush to paint.
                     </div>
                 </div>
 
@@ -888,6 +899,8 @@
                 approvedVersionsMap: {},
                 showPrevWeek: true,
                 arrangeStaffMode: false,
+                editMode: "safe",
+                selectedCell: null,
                 activeBrush: "A",
                 departmentTitle: "OCC / THC HQ",
                 dimensions: { ...DEFAULT_DIMENSIONS },
@@ -1349,15 +1362,16 @@
                 pendingAuditChanges.push(`${empName}: Day ${dayNum} (${fromTxt} → ${toTxt})`);
             }
 
-            function applyPaintToCell(empId, dayNum, forcedOp) {
+            function applyPaintToCell(empId, dayNum, forcedOp, explicitCode) {
                 if (!canEditCurrentView() || !initialCloudLoaded) return false;
                 const monthRec = ensureMonthRecord(state.currentMonthKey);
                 if (monthRec.locked) { showToast("This month is locked. Unlock it first to edit.", "error"); return false; }
                 const empKey = String(empId), dKey = String(dayNum), cellKey = empKey + "_" + dKey;
                 if (!monthRec.assignments[empKey]) monthRec.assignments[empKey] = {};
                 const currentVal = monthRec.assignments[empKey][dKey] || null;
+                const targetBrush = explicitCode !== undefined ? explicitCode : state.activeBrush;
 
-                if (state.activeBrush === "CLEAR" || forcedOp === "clear") {
+                if (targetBrush === "CLEAR" || forcedOp === "clear") {
                     if (!currentVal) return false;
                     delete monthRec.assignments[empKey][dKey];
                     delete monthRec.syncedLeaves[cellKey];
@@ -1366,7 +1380,7 @@
                     return true;
                 }
 
-                const op = forcedOp || (currentVal === state.activeBrush ? "clear" : "apply");
+                const op = forcedOp || (currentVal === targetBrush ? "clear" : "apply");
                 if (op === "clear") {
                     if (!currentVal) return false;
                     delete monthRec.assignments[empKey][dKey];
@@ -1376,10 +1390,10 @@
                     return true;
                 }
 
-                if (currentVal === state.activeBrush) return false;
-                monthRec.assignments[empKey][dKey] = state.activeBrush;
+                if (currentVal === targetBrush) return false;
+                monthRec.assignments[empKey][dKey] = targetBrush;
                 delete monthRec.syncedLeaves[cellKey];
-                recordCellAuditChange(empId, dayNum, currentVal, state.activeBrush);
+                recordCellAuditChange(empId, dayNum, currentVal, targetBrush);
                 return true;
             }
 
@@ -1582,12 +1596,24 @@
                 const container = document.getElementById("adminBrushPalette");
                 if (!container) return;
 
-                let html = state.codes.map(c => {
-                    const isSelected = state.activeBrush === c.code;
+                const isSafe = state.editMode !== "paint";
+                const canEdit = canEditCurrentView();
+
+                let html = `
+                    <button type="button" data-action="set-safe-mode"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold transition cursor-pointer ${isSafe ? "bg-emerald-600 text-white border-emerald-700 ring-2 ring-offset-1 ring-emerald-600 shadow-xs" : "bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50"}">
+                        <span>✋ Safe Mode</span>
+                    </button>
+                    <span class="h-5 w-px bg-slate-300 mx-0.5 hidden sm:inline-block"></span>
+                    <span class="text-[11px] font-extrabold text-slate-500">🎨 Paint:</span>
+                `;
+
+                html += state.codes.map(c => {
+                    const isSelected = !isSafe && state.activeBrush === c.code;
                     const textColor = resolveCodeTextColor(c);
                     const patternCls = getPatternClass(c.pattern);
                     const crispCls = (patternCls === "pattern-stripes" && textColor.toLowerCase() === "#000000") ? "crisp-striped-text" : "";
-                    const ringCls = isSelected ? "ring-2 ring-offset-1 ring-slate-900 scale-105 shadow-sm" : "opacity-90 hover:opacity-100";
+                    const ringCls = isSelected ? "ring-2 ring-offset-1 ring-indigo-600 scale-105 shadow-sm" : (isSafe ? "opacity-75 hover:opacity-100" : "opacity-85 hover:opacity-100");
                     return `
                         <button type="button" data-action="select-brush" data-code="${escapeHtml(c.code)}"
                             class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-800 text-xs font-extrabold transition cursor-pointer ${ringCls}"
@@ -1598,14 +1624,44 @@
                     `;
                 }).join("");
 
-                const clearSelected = state.activeBrush === "CLEAR";
+                const clearSelected = !isSafe && state.activeBrush === "CLEAR";
                 html += `
                     <button type="button" data-action="select-brush" data-code="CLEAR"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold transition cursor-pointer ${clearSelected ? "bg-slate-900 text-white border-slate-900 ring-2 ring-offset-1 ring-slate-900" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"}">
-                        <span>Eraser</span>
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold transition cursor-pointer ${clearSelected ? "bg-slate-900 text-white border-slate-900 ring-2 ring-offset-1 ring-indigo-600 shadow-sm" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"}">
+                        <span>🧹 Eraser</span>
                     </button>
                 `;
                 container.innerHTML = html;
+
+                // Update dynamic mode banner & visual table card indicator
+                const tipEl = document.getElementById("editModeTipBanner");
+                const toolbarEl = document.getElementById("adminPaintToolbar");
+                const outerCard = document.getElementById("rosterOuterCard");
+                const paintLive = canEdit && !isSafe;
+
+                if (tipEl) {
+                    if (paintLive) {
+                        const brushLabel = state.activeBrush === "CLEAR" ? "Eraser" : state.activeBrush;
+                        tipEl.className = "text-[11px] font-bold text-indigo-950 bg-indigo-50 px-3 py-1.5 rounded-xl border border-indigo-300";
+                        tipEl.innerHTML = `✏️ <strong>Paint Mode (${escapeHtml(brushLabel)}):</strong> Tap/drag to paint. Right-click to clear. Press <strong>Esc</strong> or <strong>✋ Safe Mode</strong> to lock.`;
+                    } else {
+                        tipEl.className = "text-[11px] font-bold text-emerald-900 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200";
+                        tipEl.innerHTML = `✋ <strong>Safe Mode:</strong> Scroll freely without accidental edits. Tap a cell to pick shift (or use keyboard/arrows).`;
+                    }
+                }
+                if (toolbarEl) {
+                    toolbarEl.classList.toggle("border-indigo-400", paintLive);
+                    toolbarEl.classList.toggle("bg-indigo-50/30", paintLive);
+                    toolbarEl.classList.toggle("border-slate-300", !paintLive);
+                    toolbarEl.classList.toggle("bg-white", !paintLive);
+                }
+                if (outerCard) {
+                    outerCard.classList.toggle("paint-mode-active-card", paintLive);
+                }
+                if (!canEdit || state.arrangeStaffMode) {
+                    const pickerEl = document.getElementById("quickCellPicker");
+                    if (pickerEl) pickerEl.classList.add("hidden");
+                }
             }
 
             function renderUnifiedRosterTable(monthRec) {
@@ -1808,7 +1864,16 @@
                                 ? `<span class="absolute top-0.5 left-0.5 text-[7px] sm:text-[8px] font-black text-emerald-700 leading-none pointer-events-none">✔</span>`
                                 : `<span class="absolute top-0.5 left-0.5 text-[8px] sm:text-[9px] font-black text-rose-600 leading-none pointer-events-none">▲</span>`;
                         }
-                        const extraCellClasses = [isSynced ? "synced-leave-cell" : "", hasActiveAlert ? "alert-ring-cell" : ""].join(" ");
+                        const isSelectedCell = Boolean(
+                            editable && !monthRec.locked && !state.arrangeStaffMode &&
+                            state.editMode !== "paint" && state.selectedCell &&
+                            state.selectedCell.empId === emp.id && state.selectedCell.dayNum === dObj.day
+                        );
+                        const extraCellClasses = [
+                            isSynced ? "synced-leave-cell" : "",
+                            hasActiveAlert ? "alert-ring-cell" : "",
+                            isSelectedCell ? "selected-edit-cell" : ""
+                        ].join(" ");
 
                         if (!codeStr) {
                             html += `<td data-cell="1" data-emp="${emp.id}" data-day="${dObj.day}" style="width: ${dayColW}px; min-width: ${dayColW}px; height: ${rowH}px; background-color: #ffffff;" class="relative p-0 transition ${cursorCls} ${extraCellClasses}">${badgeHtml}</td>`;
@@ -1925,18 +1990,198 @@
                 });
             }
 
-            function openModal(id) { const el = document.getElementById(id); if (el) el.classList.remove("hidden"); }
+            function openModal(id) {
+                closeQuickCellPicker(false);
+                const el = document.getElementById(id);
+                if (el) el.classList.remove("hidden");
+            }
             function closeModal(id) { const el = document.getElementById(id); if (el) el.classList.add("hidden"); }
 
-            function showToast(msg, type) {
+            function showToast(msg, type, options) {
                 const container = document.getElementById("toastContainer");
                 if (!container) return;
+                const opts = options || {};
                 const palette = { success: "bg-emerald-800 text-white border-emerald-600", error: "bg-rose-800 text-white border-rose-600", warning: "bg-amber-800 text-white border-amber-600", info: "bg-slate-800 text-white border-slate-600" };
+                if (opts.undoable) {
+                    container.querySelectorAll(".undo-toast-item").forEach(n => n.remove());
+                }
                 const el = document.createElement("div");
-                el.className = "px-4 py-2.5 rounded-xl border shadow-lg text-xs font-semibold pointer-events-auto transition-opacity duration-300 " + (palette[type] || palette.info);
-                el.textContent = msg;
+                el.className = "px-3.5 py-2.5 rounded-xl border shadow-lg text-xs font-semibold pointer-events-auto transition-opacity duration-300 flex items-center justify-between gap-2.5 " + (opts.undoable ? "undo-toast-item " : "") + (palette[type] || palette.info);
+
+                const msgSpan = document.createElement("span");
+                msgSpan.className = "leading-snug";
+                msgSpan.textContent = msg;
+                el.appendChild(msgSpan);
+
+                if (opts.undoable) {
+                    const undoBtn = document.createElement("button");
+                    undoBtn.type = "button";
+                    undoBtn.className = "px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white font-extrabold text-[11px] shrink-0 cursor-pointer border border-white/30 transition";
+                    undoBtn.textContent = "↩️ Undo";
+                    undoBtn.addEventListener("click", function (ev) {
+                        ev.stopPropagation();
+                        el.remove();
+                        performUndo();
+                    });
+                    el.appendChild(undoBtn);
+                }
+
                 container.appendChild(el);
-                setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 300); }, 3400);
+                const duration = opts.undoable ? 4800 : 3400;
+                setTimeout(() => {
+                    if (!el.isConnected) return;
+                    el.style.opacity = "0";
+                    setTimeout(() => { if (el.isConnected) el.remove(); }, 300);
+                }, duration);
+            }
+
+            function closeQuickCellPicker(clearSelection) {
+                const picker = document.getElementById("quickCellPicker");
+                if (picker) picker.classList.add("hidden");
+                if (clearSelection && state.selectedCell) {
+                    state.selectedCell = null;
+                    renderPreservingScroll();
+                }
+            }
+
+            function openQuickCellPicker(empId, dayNum, anchorEl) {
+                if (!canEditCurrentView() || state.arrangeStaffMode) return;
+                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                if (monthRec.locked) {
+                    showToast("This month is locked. Unlock it first to edit.", "error");
+                    return;
+                }
+                const emp = state.employees.find(e => e.id === empId);
+                if (!emp) return;
+
+                state.selectedCell = { empId, dayNum };
+                renderPreservingScroll();
+
+                const picker = document.getElementById("quickCellPicker");
+                if (!picker) return;
+
+                const currentVal = ((monthRec.assignments[String(empId)] || {})[String(dayNum)]) || "";
+                const daysList = getDaysInMonthKey(state.currentMonthKey);
+                const dObj = daysList.find(d => d.day === dayNum);
+                const { flags } = analyzeRosterAlerts(monthRec, daysList);
+                const ck = empId + "_" + dayNum;
+                const fl = flags[ck];
+                const hasAlert = Boolean(fl && (fl.fatigue || fl.conflict));
+
+                const codeButtonsHtml = state.codes.map(c => {
+                    const isCur = currentVal === c.code;
+                    const txtColor = resolveCodeTextColor(c);
+                    const patCls = getPatternClass(c.pattern);
+                    const crispCls = (patCls === "pattern-stripes" && txtColor.toLowerCase() === "#000000") ? "crisp-striped-text" : "";
+                    return `
+                        <button type="button" data-action="quick-pick-code" data-code="${escapeHtml(c.code)}"
+                            class="flex flex-col items-center justify-center px-2 py-2 rounded-xl border text-center transition cursor-pointer ${isCur ? "border-blue-600 ring-2 ring-blue-500 scale-[1.03] shadow-sm" : "border-slate-700/80 hover:brightness-95"}"
+                            style="background-color: ${escapeHtml(c.color)}; color: ${escapeHtml(txtColor)};">
+                            <span class="shift-letter ${patCls} ${crispCls}">${escapeHtml(c.code)}${isCur ? " ✓" : ""}</span>
+                            <span class="text-[9px] font-bold leading-tight mt-0.5 truncate max-w-[72px] opacity-90">${escapeHtml(c.label)}</span>
+                        </button>
+                    `;
+                }).join("");
+
+                picker.innerHTML = `
+                    <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200">
+                        <div class="min-w-0">
+                            <div class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(emp.name)}</div>
+                            <div class="text-[10px] font-bold text-slate-500">Day ${dayNum}${dObj ? " (" + escapeHtml(dObj.abbr) + ")" : ""} · Current: <span class="text-slate-800 font-black">${currentVal ? escapeHtml(currentVal) : "Empty"}</span></div>
+                        </div>
+                        <button type="button" data-action="close-quick-picker" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-extrabold text-xs cursor-pointer shrink-0">✕</button>
+                    </div>
+                    <div class="grid grid-cols-4 gap-1.5 mb-2.5">${codeButtonsHtml}</div>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" data-action="quick-pick-code" data-code="CLEAR"
+                            class="flex-1 px-3 py-2 rounded-xl border text-xs font-extrabold transition cursor-pointer ${!currentVal ? "bg-slate-100 text-slate-400 border-slate-200" : "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"}">
+                            🧹 Clear Cell
+                        </button>
+                        ${hasAlert ? `<button type="button" data-action="quick-toggle-override" class="px-2.5 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-extrabold cursor-pointer shrink-0">${fl.overridden ? "Revoke ✔" : "Override ⚠️"}</button>` : ""}
+                    </div>
+                    <div class="hidden sm:block mt-2 pt-1.5 border-t border-slate-100 text-[10px] font-semibold text-slate-400 text-center">
+                        Keyboard: Type A/B/C/V/S · Delete to clear · Arrows to move · Esc to close
+                    </div>
+                `;
+
+                picker.classList.remove("hidden");
+
+                // Smart positioning: bottom sheet on mobile, anchored popover on desktop
+                const isMobile = window.innerWidth <= 640;
+                if (isMobile) {
+                    picker.style.left = "10px";
+                    picker.style.right = "10px";
+                    picker.style.bottom = "14px";
+                    picker.style.top = "auto";
+                    picker.style.maxWidth = "none";
+                } else {
+                    picker.style.right = "auto";
+                    picker.style.bottom = "auto";
+                    picker.style.maxWidth = "340px";
+                    const liveCell = document.querySelector(`#unifiedRosterWrapper [data-cell="1"][data-emp="${empId}"][data-day="${dayNum}"]`) || anchorEl;
+                    const rect = liveCell ? liveCell.getBoundingClientRect() : { left: window.innerWidth / 2 - 150, top: 200, bottom: 230, width: 34 };
+                    const pRect = picker.getBoundingClientRect();
+                    const pW = pRect.width || 320;
+                    const pH = pRect.height || 240;
+                    let left = rect.left + (rect.width / 2) - (pW / 2);
+                    left = Math.max(12, Math.min(window.innerWidth - pW - 12, left));
+                    let top = rect.bottom + 8;
+                    if (top + pH > window.innerHeight - 12) {
+                        top = Math.max(12, rect.top - pH - 8);
+                    }
+                    picker.style.left = Math.round(left) + "px";
+                    picker.style.top = Math.round(top) + "px";
+                }
+            }
+
+            function applyDirectCellCode(empId, dayNum, codeOrClear, keepSelection) {
+                if (!canEditCurrentView() || !initialCloudLoaded) return false;
+                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                if (monthRec.locked) {
+                    showToast("This month is locked. Unlock it first to edit.", "error");
+                    return false;
+                }
+                const forcedOp = codeOrClear === "CLEAR" ? "clear" : "apply";
+                pushUndoSnapshot();
+                pendingAuditChanges = [];
+                const changed = applyPaintToCell(empId, dayNum, forcedOp, codeOrClear);
+                if (!changed) {
+                    undoStack.pop();
+                    updateUndoRedoButtons();
+                    if (!keepSelection) closeQuickCellPicker(false);
+                    return false;
+                }
+                const monthTag = formatMonthBadge(state.currentMonthKey);
+                const summary = pendingAuditChanges.join(", ");
+                pendingAuditChanges = [];
+                if (!keepSelection) {
+                    closeQuickCellPicker(false);
+                }
+                renderPreservingScroll();
+                persistDraft(`${monthTag} | ${summary}`);
+                showToast(summary, "info", { undoable: true });
+                return true;
+            }
+
+            function moveSelectedCell(dRow, dCol) {
+                if (!state.selectedCell || !canEditCurrentView()) return;
+                const query = state.searchQuery.trim().toLowerCase();
+                let visibleEmps = state.filterEmpId === "all" ? state.employees : state.employees.filter(e => String(e.id) === String(state.filterEmpId));
+                if (query) visibleEmps = visibleEmps.filter(e => e.name.toLowerCase().includes(query));
+                if (visibleEmps.length === 0) return;
+                const totalDays = getDaysInMonthKey(state.currentMonthKey).length;
+                let empIdx = visibleEmps.findIndex(e => e.id === state.selectedCell.empId);
+                if (empIdx === -1) empIdx = 0;
+                const nextEmpIdx = Math.max(0, Math.min(visibleEmps.length - 1, empIdx + dRow));
+                const nextDay = Math.max(1, Math.min(totalDays, state.selectedCell.dayNum + dCol));
+                state.selectedCell = { empId: visibleEmps[nextEmpIdx].id, dayNum: nextDay };
+                // Hide floating mouse popup during keyboard arrow navigation (clean Excel feel!)
+                closeQuickCellPicker(false);
+                renderPreservingScroll();
+                const cellEl = document.querySelector(`#unifiedRosterWrapper [data-cell="1"][data-emp="${state.selectedCell.empId}"][data-day="${state.selectedCell.dayNum}"]`);
+                if (cellEl && cellEl.scrollIntoView) {
+                    cellEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+                }
             }
 
             function renderRulesModalContent() {
@@ -3569,15 +3814,17 @@
             bindDimensionControl("dimRowHeightRange", "dimRowHeightNum", "rowHeight", 24, 52, DEFAULT_DIMENSIONS.rowHeight);
 
             document.getElementById("monthPartSelect").addEventListener("change", function (e) {
+                closeQuickCellPicker(true);
                 const yStr = document.getElementById("yearPartSelect").value || "2026";
                 if (e.target.value) { state.currentMonthKey = normalizeRosterMonthKey(yStr + "-" + e.target.value); renderAll(); recordStaffReadReceipt(); }
             });
             document.getElementById("yearPartSelect").addEventListener("change", function (e) {
+                closeQuickCellPicker(true);
                 const yStr = e.target.value, prevMonthVal = document.getElementById("monthPartSelect").value || "12";
                 if (yStr) { state.currentMonthKey = normalizeRosterMonthKey(yStr + "-" + (yStr === "2026" ? "12" : prevMonthVal)); renderAll(); recordStaffReadReceipt(); }
             });
-            document.getElementById("empFilterSelect").addEventListener("change", function (e) { state.filterEmpId = e.target.value; renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey)); });
-            document.getElementById("empSearchInput").addEventListener("input", function (e) { state.searchQuery = e.target.value; renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey)); });
+            document.getElementById("empFilterSelect").addEventListener("change", function (e) { closeQuickCellPicker(true); state.filterEmpId = e.target.value; renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey)); });
+            document.getElementById("empSearchInput").addEventListener("input", function (e) { closeQuickCellPicker(true); state.searchQuery = e.target.value; renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey)); });
             document.getElementById("clearMonthConfirmInput").addEventListener("input", function (e) { const btn = document.getElementById("confirmClearMonthBtn"); if (btn) btn.disabled = (e.target.value.trim().toUpperCase() !== "CLEAR"); });
             document.getElementById("codeEditorColorPicker").addEventListener("input", function (e) { document.getElementById("codeEditorHexInput").value = e.target.value.toUpperCase(); updateCodePreviewBox(); });
             document.getElementById("codeEditorHexInput").addEventListener("input", function (e) { const val = e.target.value.trim(); if (/^#[0-9A-Fa-f]{6}$/.test(val)) { document.getElementById("codeEditorColorPicker").value = val; updateCodePreviewBox(); } });
@@ -3585,38 +3832,116 @@
             document.getElementById("codeEditorTextHexInput").addEventListener("input", function (e) { const val = e.target.value.trim(); if (/^#[0-9A-Fa-f]{6}$/.test(val)) { document.getElementById("codeEditorTextColorPicker").value = val; updateCodePreviewBox(); } });
             document.getElementById("codeEditorCodeInput").addEventListener("input", updateCodePreviewBox);
             document.querySelectorAll('input[name="codePatternRadio"]').forEach(r => r.addEventListener("change", updateCodePreviewBox));
-            document.addEventListener("keydown", function (e) { if (!canEditCurrentView()) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); performUndo(); } if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); performRedo(); } });
-            window.addEventListener("resize", renderPreservingScroll);
+
+            document.addEventListener("keydown", function (e) {
+                if (!canEditCurrentView()) return;
+                const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+                const isTypingInField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable);
+
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); performUndo(); return; }
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); performRedo(); return; }
+
+                if (e.key === "Escape") {
+                    const pickerEl = document.getElementById("quickCellPicker");
+                    if (pickerEl && !pickerEl.classList.contains("hidden")) {
+                        e.preventDefault();
+                        closeQuickCellPicker(false);
+                        return;
+                    }
+                    if (state.editMode === "paint") {
+                        e.preventDefault();
+                        state.editMode = "safe";
+                        renderPreservingScroll();
+                        showToast("Switched back to ✋ Safe Mode.", "info");
+                        return;
+                    }
+                    if (state.selectedCell) {
+                        e.preventDefault();
+                        closeQuickCellPicker(true);
+                    }
+                    return;
+                }
+
+                if (isTypingInField || e.ctrlKey || e.metaKey || e.altKey) return;
+                if (state.editMode !== "safe" || !state.selectedCell || state.arrangeStaffMode) return;
+
+                if (e.key === "ArrowUp") { e.preventDefault(); moveSelectedCell(-1, 0); return; }
+                if (e.key === "ArrowDown") { e.preventDefault(); moveSelectedCell(1, 0); return; }
+                if (e.key === "ArrowLeft") { e.preventDefault(); moveSelectedCell(0, -1); return; }
+                if (e.key === "ArrowRight") { e.preventDefault(); moveSelectedCell(0, 1); return; }
+
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openQuickCellPicker(state.selectedCell.empId, state.selectedCell.dayNum, null);
+                    return;
+                }
+
+                if (e.key === "Delete" || e.key === "Backspace") {
+                    e.preventDefault();
+                    applyDirectCellCode(state.selectedCell.empId, state.selectedCell.dayNum, "CLEAR", true);
+                    return;
+                }
+
+                if (e.key.length === 1 && /[a-zA-Z]/.test(e.key)) {
+                    const ch = e.key.toUpperCase();
+                    const matched = state.codes.find(c => String(c.code || "").toUpperCase() === ch);
+                    if (matched) {
+                        e.preventDefault();
+                        applyDirectCellCode(state.selectedCell.empId, state.selectedCell.dayNum, matched.code, true);
+                    }
+                }
+            });
+
+            window.addEventListener("resize", function () {
+                closeQuickCellPicker(false);
+                renderPreservingScroll();
+            });
+
+            const scrollContainerEl = document.getElementById("rosterScrollContainer");
+            if (scrollContainerEl) {
+                scrollContainerEl.addEventListener("scroll", function () {
+                    if (window.innerWidth > 640) closeQuickCellPicker(false);
+                }, { passive: true });
+            }
 
             document.body.addEventListener("click", function (e) {
+                const pickerEl = document.getElementById("quickCellPicker");
+                if (pickerEl && !pickerEl.classList.contains("hidden") && !e.target.closest("#quickCellPicker") && !e.target.closest("[data-cell]")) {
+                    closeQuickCellPicker(false);
+                }
                 const actionEl = e.target.closest("[data-action]");
                 if (!actionEl) return;
                 e.stopPropagation();
                 const action = actionEl.dataset.action;
 
                 if (action === "close-modal") closeModal(actionEl.dataset.modal);
-                else if (action === "sign-out" && authInstance) authInstance.signOut();
+                else if (action === "sign-out" && authInstance) { closeQuickCellPicker(true); state.editMode = "safe"; authInstance.signOut(); }
                 else if (action === "open-change-password") { document.getElementById("curPassInput").value = ""; document.getElementById("newPassInput").value = ""; document.getElementById("confPassInput").value = ""; document.getElementById("passChangeError").classList.add("hidden"); openModal("changePasswordModal"); }
                 else if (action === "prev-month") {
                     if (state.currentMonthKey === "2026-12") return;
+                    closeQuickCellPicker(true);
                     const { year, monthIndex } = parseMonthKey(state.currentMonthKey);
                     const prevDate = new Date(year, monthIndex - 1, 1);
                     const candidateKey = prevDate.getFullYear() + "-" + String(prevDate.getMonth() + 1).padStart(2, "0");
                     if (candidateKey >= "2026-12") { state.currentMonthKey = normalizeRosterMonthKey(candidateKey); renderAll(); recordStaffReadReceipt(); }
                 } else if (action === "next-month") {
                     if (state.currentMonthKey === "2030-12") return;
+                    closeQuickCellPicker(true);
                     const { year, monthIndex } = parseMonthKey(state.currentMonthKey);
                     const nextDate = new Date(year, monthIndex + 1, 1);
                     const candidateKey = nextDate.getFullYear() + "-" + String(nextDate.getMonth() + 1).padStart(2, "0");
                     if (candidateKey <= "2030-12") { state.currentMonthKey = normalizeRosterMonthKey(candidateKey); renderAll(); recordStaffReadReceipt(); }
                 } else if (action === "jump-today") {
+                    closeQuickCellPicker(true);
                     const now = new Date();
                     const rawKey = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
                     state.currentMonthKey = rawKey < "2026-12" ? "2026-12" : (rawKey > "2030-12" ? "2030-12" : normalizeRosterMonthKey(rawKey));
                     renderAll(); recordStaffReadReceipt();
-                } else if (action === "print-roster") handlePrintPDF();
-                else if (action === "toggle-prev-week" && state.isAdmin) { state.showPrevWeek = !state.showPrevWeek; renderPreservingScroll(); }
+                } else if (action === "print-roster") { closeQuickCellPicker(true); handlePrintPDF(); }
+                else if (action === "toggle-prev-week" && state.isAdmin) { closeQuickCellPicker(false); state.showPrevWeek = !state.showPrevWeek; renderPreservingScroll(); }
                 else if (action === "toggle-draft-published" && state.isAdmin) {
+                    closeQuickCellPicker(true);
+                    state.editMode = "safe";
                     if (state.viewingArchive) {
                         state.viewingArchive = null;
                         state.viewingDraft = true;
@@ -3703,7 +4028,27 @@
                     if (!val) return;
                     pushUndoSnapshot(); state.departmentTitle = val; renderPreservingScroll(); persistDraft("Updated department title to " + val);
                 } else if (action === "reset-dimensions" && canEditCurrentView()) { pushUndoSnapshot(); state.dimensions = { ...DEFAULT_DIMENSIONS }; renderPreservingScroll(); persistDraft("Reset layout sizes"); }
-                else if (action === "select-brush" && canEditCurrentView()) { state.activeBrush = actionEl.dataset.code; renderPreservingScroll(); }
+                else if (action === "set-safe-mode" && canEditCurrentView()) {
+                    state.editMode = "safe";
+                    closeQuickCellPicker(false);
+                    renderPreservingScroll();
+                }
+                else if (action === "select-brush" && canEditCurrentView()) {
+                    state.editMode = "paint";
+                    state.activeBrush = actionEl.dataset.code;
+                    closeQuickCellPicker(true);
+                    renderPreservingScroll();
+                }
+                else if (action === "close-quick-picker") {
+                    closeQuickCellPicker(false);
+                }
+                else if (action === "quick-pick-code" && canEditCurrentView() && state.selectedCell) {
+                    applyDirectCellCode(state.selectedCell.empId, state.selectedCell.dayNum, actionEl.dataset.code, false);
+                }
+                else if (action === "quick-toggle-override" && canEditCurrentView() && state.selectedCell) {
+                    toggleCellOverride(state.selectedCell.empId + "_" + state.selectedCell.dayNum, null);
+                    closeQuickCellPicker(false);
+                }
                 else if (action === "open-edit-header" && canEditCurrentView()) { const monthRec = ensureMonthRecord(state.currentMonthKey); document.getElementById("rosterTitleInput").value = state.departmentTitle; document.getElementById("rosterVersionInput").value = monthRec.version; openModal("editHeaderModal"); }
                 else if (action === "increment-version-input" && canEditCurrentView()) { const inp = document.getElementById("rosterVersionInput"); const match = inp.value.trim().match(/^([A-Za-z]*)(\d+)$/); inp.value = match ? ((match[1] || "V") + (Number(match[2]) + 1)) : "V2"; }
                 else if (action === "add-employee" && canEditCurrentView()) { pushUndoSnapshot(); const maxId = state.employees.reduce((max, emp) => Math.max(max, Number(emp.id) || 0), 0); state.employees.push({ id: maxId + 1, name: "Employee " + (state.employees.length + 1), username: "" }); renderPreservingScroll(); persistDraft("Added new employee row"); }
@@ -3811,27 +4156,50 @@
                 else if (action === "export-csv") exportMonthlyCSV();
             });
 
-            // Grid Cell Painting (Desktop Mouse + Mobile Touch)
+            // Grid Cell Editing: Safe Mode (scroll-safe tap -> Quick Picker + Excel keyboard) & Paint Mode (drag brush)
             const unifiedWrapper = document.getElementById("unifiedRosterWrapper");
             if (unifiedWrapper) {
+                unifiedWrapper.addEventListener("click", function (e) {
+                    if (!canEditCurrentView() || state.arrangeStaffMode) return;
+                    if (state.editMode === "paint") return;
+                    const cell = e.target.closest("[data-cell]");
+                    if (!cell) return;
+                    e.stopPropagation();
+                    const empId = Number(cell.dataset.emp), dayNum = Number(cell.dataset.day);
+                    if (e.altKey) {
+                        toggleCellOverride(empId + "_" + dayNum, null);
+                        return;
+                    }
+                    openQuickCellPicker(empId, dayNum, cell);
+                });
+
                 unifiedWrapper.addEventListener("contextmenu", function (e) {
-                    if (!canEditCurrentView()) return;
+                    if (!canEditCurrentView() || state.arrangeStaffMode) return;
                     const cell = e.target.closest("[data-cell]");
                     if (!cell) return;
                     e.preventDefault();
+                    const empId = Number(cell.dataset.emp), dayNum = Number(cell.dataset.day);
+                    if (state.editMode !== "paint") {
+                        openQuickCellPicker(empId, dayNum, cell);
+                        return;
+                    }
                     pushUndoSnapshot();
                     pendingAuditChanges = [];
-                    if (applyPaintToCell(Number(cell.dataset.emp), Number(cell.dataset.day), "clear")) {
+                    if (applyPaintToCell(empId, dayNum, "clear")) {
                         const monthTag = formatMonthBadge(state.currentMonthKey);
-                        const detailMsg = `${monthTag} | ` + pendingAuditChanges.join(", ");
+                        const summary = pendingAuditChanges.join(", ");
                         pendingAuditChanges = [];
                         renderPreservingScroll();
-                        persistDraft(detailMsg);
+                        persistDraft(`${monthTag} | ${summary}`);
+                        showToast(summary, "info", { undoable: true });
+                    } else {
+                        undoStack.pop();
+                        updateUndoRedoButtons();
                     }
                 });
 
                 const startAdminGridPaint = (cell, altKey) => {
-                    if (!canEditCurrentView() || state.arrangeStaffMode || !cell) return false;
+                    if (!canEditCurrentView() || state.arrangeStaffMode || state.editMode !== "paint" || !cell) return false;
                     const empId = Number(cell.dataset.emp), dayNum = Number(cell.dataset.day);
                     if (altKey) { toggleCellOverride(empId + "_" + dayNum, null); return true; }
                     const monthRec = ensureMonthRecord(state.currentMonthKey);
@@ -3847,17 +4215,40 @@
                 };
 
                 const moveAdminGridPaint = (cell) => {
-                    if (!isPainting || !canEditCurrentView() || !cell) return;
+                    if (!isPainting || !canEditCurrentView() || state.editMode !== "paint" || !cell) return;
                     const empId = Number(cell.dataset.emp), dayNum = Number(cell.dataset.day), key = empId + ":" + dayNum;
                     if (paintVisited.has(key)) return;
                     paintVisited.add(key);
                     if (applyPaintToCell(empId, dayNum, paintOp)) renderPreservingScroll();
                 };
 
-                unifiedWrapper.addEventListener("mousedown", function (e) { if (e.button === 0) { const cell = e.target.closest("[data-cell]"); if (cell) startAdminGridPaint(cell, e.altKey); } });
-                unifiedWrapper.addEventListener("mouseover", function (e) { const cell = e.target.closest("[data-cell]"); if (cell) moveAdminGridPaint(cell); });
-                unifiedWrapper.addEventListener("touchstart", function (e) { if (canEditCurrentView() && e.touches.length === 1) { const cell = e.target.closest("[data-cell]"); if (cell && startAdminGridPaint(cell, false)) e.preventDefault(); } }, { passive: false });
-                unifiedWrapper.addEventListener("touchmove", function (e) { if (isPainting && e.touches.length === 1) { e.preventDefault(); const t = e.touches[0]; const targetEl = document.elementFromPoint(t.clientX, t.clientY); const cell = targetEl ? targetEl.closest("[data-cell]") : null; if (cell) moveAdminGridPaint(cell); } }, { passive: false });
+                unifiedWrapper.addEventListener("mousedown", function (e) {
+                    if (state.editMode === "paint" && e.button === 0) {
+                        const cell = e.target.closest("[data-cell]");
+                        if (cell) startAdminGridPaint(cell, e.altKey);
+                    }
+                });
+                unifiedWrapper.addEventListener("mouseover", function (e) {
+                    if (state.editMode === "paint" && isPainting) {
+                        const cell = e.target.closest("[data-cell]");
+                        if (cell) moveAdminGridPaint(cell);
+                    }
+                });
+                unifiedWrapper.addEventListener("touchstart", function (e) {
+                    if (state.editMode === "paint" && canEditCurrentView() && e.touches.length === 1) {
+                        const cell = e.target.closest("[data-cell]");
+                        if (cell && startAdminGridPaint(cell, false)) e.preventDefault();
+                    }
+                }, { passive: false });
+                unifiedWrapper.addEventListener("touchmove", function (e) {
+                    if (state.editMode === "paint" && isPainting && e.touches.length === 1) {
+                        e.preventDefault();
+                        const t = e.touches[0];
+                        const targetEl = document.elementFromPoint(t.clientX, t.clientY);
+                        const cell = targetEl ? targetEl.closest("[data-cell]") : null;
+                        if (cell) moveAdminGridPaint(cell);
+                    }
+                }, { passive: false });
             }
 
             const endAdminGridPaint = () => {
@@ -3871,6 +4262,10 @@
                             : pendingAuditChanges.slice(0, 6).join(", ") + ` (+${pendingAuditChanges.length - 6} more)`;
                         pendingAuditChanges = [];
                         persistDraft(`${monthTag} | ${summary}`);
+                        showToast(summary, "info", { undoable: true });
+                    } else {
+                        undoStack.pop();
+                        updateUndoRedoButtons();
                     }
                 }
             };
