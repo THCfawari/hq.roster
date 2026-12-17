@@ -346,6 +346,10 @@
                             <span id="monthLockedBadge" class="hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
                                 🔒 Month Locked
                             </span>
+                            <span id="livePresenceBadge" class="hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-sky-50 text-sky-900 border border-sky-300 cursor-default" title="">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+                                <span id="livePresenceText"></span>
+                            </span>
                         </div>
                         <p id="loggedUserSubtitle" class="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">Unified Shift Schedule • Dec 2026 – Dec 2030</p>
                     </div>
@@ -1203,11 +1207,13 @@
             };
 
             let currentAuthUser = null, currentUsername = "", dbInstance = null, authInstance = null;
-            let publishedRef = null, draftRef = null, approvedVersionsRef = null, publishedCache = null, draftCache = null;
+            let publishedRef = null, draftRef = null, approvedVersionsRef = null, presenceRef = null, presenceSelfRef = null;
+            let publishedCache = null, draftCache = null, draftNodeExistsInCloud = false;
             // Safety guard: blocks ANY write to Firebase until initial cloud data resolves
             let initialCloudLoaded = false;
             let undoStack = [], redoStack = [], isPainting = false, paintOp = "apply", paintVisited = new Set(), persistDimTimer = null;
-            let pendingAuditChanges = [];
+            let pendingAuditChanges = [], pendingCellDeltas = [];
+            let presenceSessionId = "", presenceHeartbeatTimer = null, presenceConnected = false, lastPresenceStateSig = "", presenceListenerAttached = false;
 
             function escapeHtml(str) { return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
             function clampNumber(val, min, max, fallback) { const n = Number(val); return Number.isNaN(n) ? fallback : Math.max(min, Math.min(max, Math.round(n))); }
@@ -1492,14 +1498,177 @@
                 if (!Array.isArray(state.employees) || state.employees.length === 0) return;
                 const payload = buildExportPayload();
                 draftCache = JSON.parse(JSON.stringify(payload));
+                draftNodeExistsInCloud = true;
                 draftRef.set(payload).catch(() => updateStatusBadge("offline"));
                 if (auditNote) logAuditEvent(auditNote);
+            }
+
+            // Conflict-free granular multi-path Firebase update() for concurrent multi-supervisor editing
+            function persistDraftPatch(patchObj, auditNote) {
+                if (!canEditCurrentView() || !draftRef || !initialCloudLoaded) return;
+                if (!Array.isArray(state.employees) || state.employees.length === 0) return;
+                if (!patchObj || Object.keys(patchObj).length === 0) return;
+                // Bootstrap full /draft node once if it has never been created in Firebase yet
+                if (!draftNodeExistsInCloud) {
+                    persistDraft(auditNote);
+                    return;
+                }
+                const payload = buildExportPayload();
+                draftCache = JSON.parse(JSON.stringify(payload));
+                const wirePatch = {
+                    ...patchObj,
+                    updatedBy: currentUsername,
+                    updatedAt: Date.now()
+                };
+                draftRef.update(wirePatch).catch(() => updateStatusBadge("offline"));
+                if (auditNote) logAuditEvent(auditNote);
+            }
+
+            function buildCellPatchEntries(monthKey, cellChanges, useOldValues) {
+                const patch = {};
+                if (!monthKey || !Array.isArray(cellChanges) || cellChanges.length === 0) return patch;
+                const monthRec = ensureMonthRecord(monthKey);
+                if (!draftCache || !draftCache.months || !draftCache.months[monthKey]) {
+                    patch[`months/${monthKey}/version`] = monthRec.version || "V1";
+                    patch[`months/${monthKey}/locked`] = Boolean(monthRec.locked);
+                }
+                cellChanges.forEach(c => {
+                    const eKey = String(c.empId);
+                    const dKey = String(c.day);
+                    const cellKey = eKey + "_" + dKey;
+                    const val = useOldValues ? c.oldVal : c.newVal;
+                    const synced = useOldValues ? c.oldSynced : c.newSynced;
+                    const ov = useOldValues ? c.oldOverride : c.newOverride;
+                    patch[`months/${monthKey}/assignments/${eKey}/${dKey}`] = val ? String(val) : null;
+                    patch[`months/${monthKey}/syncedLeaves/${cellKey}`] = synced ? true : null;
+                    patch[`months/${monthKey}/overrides/${cellKey}`] = ov ? true : null;
+                });
+                return patch;
+            }
+
+            function persistDraftMonthPatch(monthKey, auditNote, extraFields) {
+                if (!monthKey) return;
+                const monthRec = ensureMonthRecord(monthKey);
+                const patch = {
+                    [`months/${monthKey}`]: JSON.parse(JSON.stringify(monthRec)),
+                    ...(extraFields || {})
+                };
+                persistDraftPatch(patch, auditNote);
+            }
+
+            function persistDraftFieldPatch(fieldsObj, auditNote) {
+                if (!fieldsObj || Object.keys(fieldsObj).length === 0) return;
+                persistDraftPatch(fieldsObj, auditNote);
             }
 
             function scheduleDimensionPersist() {
                 if (!canEditCurrentView() || !initialCloudLoaded) return;
                 if (persistDimTimer) clearTimeout(persistDimTimer);
-                persistDimTimer = setTimeout(() => persistDraft("Updated layout dimensions"), 400);
+                persistDimTimer = setTimeout(() => persistDraftFieldPatch({ dimensions: { ...state.dimensions } }, "Updated layout dimensions"), 400);
+            }
+
+            // Live Supervisor Presence (shows other supervisors currently viewing/editing in real time)
+            function getActiveOtherSupervisors(presenceMap) {
+                const nowMs = Date.now();
+                const STALE_MS = 5 * 60 * 1000;
+                const myUser = String(currentUsername || "").toLowerCase().trim();
+                const byUser = new Map();
+                Object.values(presenceMap || {}).forEach(entry => {
+                    if (!entry || !entry.user) return;
+                    const uNorm = String(entry.user).toLowerCase().trim();
+                    if (!uNorm || uNorm === myUser) return;
+                    const lastSeen = Number(entry.lastSeen) || 0;
+                    if (lastSeen > 0 && (nowMs - lastSeen) > STALE_MS) return;
+                    const prev = byUser.get(uNorm);
+                    if (!prev || lastSeen >= (Number(prev.lastSeen) || 0)) {
+                        byUser.set(uNorm, {
+                            user: String(entry.user).trim(),
+                            monthLabel: entry.monthLabel || (entry.monthKey ? formatMonthBadge(entry.monthKey) : ""),
+                            mode: entry.mode || "Draft",
+                            lastSeen
+                        });
+                    }
+                });
+                return Array.from(byUser.values()).sort((a, b) => a.user.localeCompare(b.user));
+            }
+
+            function renderLivePresenceBadge(presenceMap) {
+                const badge = document.getElementById("livePresenceBadge");
+                const txt = document.getElementById("livePresenceText");
+                if (!badge || !txt) return;
+                if (!state.isAdmin) {
+                    badge.classList.add("hidden");
+                    return;
+                }
+                const others = getActiveOtherSupervisors(presenceMap);
+                if (others.length === 0) {
+                    badge.classList.add("hidden");
+                    return;
+                }
+                if (others.length === 1) {
+                    const o = others[0];
+                    txt.textContent = `Live: ${o.user}` + (o.monthLabel ? ` (${o.monthLabel})` : "");
+                    badge.title = `${o.user} is currently online (${o.mode}${o.monthLabel ? " • " + o.monthLabel : ""})`;
+                } else {
+                    txt.textContent = `${others.length} Online: ${others.map(o => o.user).join(", ")}`;
+                    badge.title = others.map(o => `• ${o.user} (${o.mode}${o.monthLabel ? " • " + o.monthLabel : ""})`).join("\n");
+                }
+                badge.classList.remove("hidden");
+            }
+
+            function updateMyPresenceStatus(forceWrite) {
+                if (!state.isAdmin || !currentUsername || !presenceSelfRef || !presenceConnected) return;
+                const modeLabel = state.viewingArchive ? "Archive" : (state.viewingDraft ? "Draft" : "Published");
+                const sig = `${state.currentMonthKey}|${modeLabel}`;
+                if (!forceWrite && sig === lastPresenceStateSig) return;
+                lastPresenceStateSig = sig;
+                const payload = {
+                    user: currentUsername,
+                    monthKey: state.currentMonthKey,
+                    monthLabel: formatMonthBadge(state.currentMonthKey),
+                    mode: modeLabel,
+                    lastSeen: firebase.database.ServerValue.TIMESTAMP
+                };
+                presenceSelfRef.onDisconnect().remove().catch(() => {});
+                presenceSelfRef.set(payload).catch(() => {});
+            }
+
+            function setupSupervisorPresence() {
+                if (!state.isAdmin || !currentUsername || !presenceRef) return;
+                if (!presenceSessionId) {
+                    const safeUser = String(currentUsername).replace(/[^a-zA-Z0-9_-]/g, "_");
+                    presenceSessionId = safeUser + "_" + Math.random().toString(36).slice(2, 8);
+                }
+                presenceSelfRef = presenceRef.child(presenceSessionId);
+                if (!presenceListenerAttached) {
+                    presenceListenerAttached = true;
+                    presenceRef.on("value", function (snap) {
+                        renderLivePresenceBadge(snap.val() || {});
+                    }, function () {});
+                }
+                updateMyPresenceStatus(true);
+                if (!presenceHeartbeatTimer) {
+                    presenceHeartbeatTimer = setInterval(() => updateMyPresenceStatus(true), 45000);
+                }
+            }
+
+            function teardownSupervisorPresence() {
+                if (presenceHeartbeatTimer) {
+                    clearInterval(presenceHeartbeatTimer);
+                    presenceHeartbeatTimer = null;
+                }
+                lastPresenceStateSig = "";
+                if (presenceSelfRef) {
+                    try { presenceSelfRef.onDisconnect().cancel().catch(() => {}); } catch (_) {}
+                    try { presenceSelfRef.remove().catch(() => {}); } catch (_) {}
+                    presenceSelfRef = null;
+                }
+                if (presenceRef && presenceListenerAttached) {
+                    try { presenceRef.off("value"); } catch (_) {}
+                    presenceListenerAttached = false;
+                }
+                const badge = document.getElementById("livePresenceBadge");
+                if (badge) badge.classList.add("hidden");
             }
 
             function normalizeVersionKey(ver) {
@@ -1766,6 +1935,7 @@
                 monthRec.version = targetVersion;
                 const payload = buildExportPayload();
                 draftCache = JSON.parse(JSON.stringify(payload));
+                draftNodeExistsInCloud = true;
                 publishedCache = JSON.parse(JSON.stringify(payload));
                 createCloudBackupSnapshot("Published " + formatMonthBadge(state.currentMonthKey) + " (" + monthRec.version + ")");
                 if (approvedVersionsRef) {
@@ -1817,10 +1987,43 @@
                 updateUndoRedoButtons();
             }
 
+            function pushUndoCellDelta(monthKey, changes) {
+                if (!canEditCurrentView() || !initialCloudLoaded) return;
+                if (!Array.isArray(changes) || changes.length === 0) return;
+                undoStack.push({ type: "cell-delta", monthKey, changes: changes.map(c => ({ ...c })) });
+                if (undoStack.length > 30) undoStack.shift();
+                redoStack = [];
+                updateUndoRedoButtons();
+            }
+
+            function applyCellDeltaList(monthKey, changes, useOldValues) {
+                const monthRec = ensureMonthRecord(monthKey);
+                changes.forEach(c => {
+                    const eKey = String(c.empId), dKey = String(c.day), ck = eKey + "_" + dKey;
+                    if (!monthRec.assignments[eKey]) monthRec.assignments[eKey] = {};
+                    const val = useOldValues ? c.oldVal : c.newVal;
+                    const synced = useOldValues ? c.oldSynced : c.newSynced;
+                    const ov = useOldValues ? c.oldOverride : c.newOverride;
+                    if (val) monthRec.assignments[eKey][dKey] = val; else delete monthRec.assignments[eKey][dKey];
+                    if (synced) monthRec.syncedLeaves[ck] = true; else delete monthRec.syncedLeaves[ck];
+                    if (ov) monthRec.overrides[ck] = true; else delete monthRec.overrides[ck];
+                });
+            }
+
             function performUndo() {
                 if (!canEditCurrentView() || undoStack.length === 0) return;
+                const entry = undoStack.pop();
+                if (entry && typeof entry === "object" && entry.type === "cell-delta") {
+                    redoStack.push(entry);
+                    applyCellDeltaList(entry.monthKey, entry.changes, true);
+                    updateUndoRedoButtons();
+                    renderPreservingScroll();
+                    persistDraftPatch(buildCellPatchEntries(entry.monthKey, entry.changes, true), "Undo cell change");
+                    showToast("Undid last change.", "info");
+                    return;
+                }
                 redoStack.push(JSON.stringify(buildExportPayload()));
-                applyPayloadToState(JSON.parse(undoStack.pop()));
+                applyPayloadToState(JSON.parse(entry));
                 updateUndoRedoButtons();
                 renderPreservingScroll();
                 persistDraft("Undo action");
@@ -1829,8 +2032,18 @@
 
             function performRedo() {
                 if (!canEditCurrentView() || redoStack.length === 0) return;
+                const entry = redoStack.pop();
+                if (entry && typeof entry === "object" && entry.type === "cell-delta") {
+                    undoStack.push(entry);
+                    applyCellDeltaList(entry.monthKey, entry.changes, false);
+                    updateUndoRedoButtons();
+                    renderPreservingScroll();
+                    persistDraftPatch(buildCellPatchEntries(entry.monthKey, entry.changes, false), "Redo cell change");
+                    showToast("Redid change.", "info");
+                    return;
+                }
                 undoStack.push(JSON.stringify(buildExportPayload()));
-                applyPayloadToState(JSON.parse(redoStack.pop()));
+                applyPayloadToState(JSON.parse(entry));
                 updateUndoRedoButtons();
                 renderPreservingScroll();
                 persistDraft("Redo action");
@@ -1906,12 +2119,21 @@
             function toggleCellOverride(ck1, ck2) {
                 if (!canEditCurrentView()) return;
                 pushUndoSnapshot();
-                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                const mKey = state.currentMonthKey;
+                const monthRec = ensureMonthRecord(mKey);
                 const nextState = !monthRec.overrides[ck1];
-                if (nextState) { monthRec.overrides[ck1] = true; if (ck2) monthRec.overrides[ck2] = true; }
-                else { delete monthRec.overrides[ck1]; if (ck2) delete monthRec.overrides[ck2]; }
+                const patch = {};
+                if (nextState) {
+                    monthRec.overrides[ck1] = true;
+                    patch[`months/${mKey}/overrides/${ck1}`] = true;
+                    if (ck2) { monthRec.overrides[ck2] = true; patch[`months/${mKey}/overrides/${ck2}`] = true; }
+                } else {
+                    delete monthRec.overrides[ck1];
+                    patch[`months/${mKey}/overrides/${ck1}`] = null;
+                    if (ck2) { delete monthRec.overrides[ck2]; patch[`months/${mKey}/overrides/${ck2}`] = null; }
+                }
                 renderPreservingScroll();
-                persistDraft((nextState ? "Approved" : "Revoked") + " alert override (" + ck1 + ")");
+                persistDraftPatch(patch, (nextState ? "Approved" : "Revoked") + " alert override (" + ck1 + ")");
                 if (!document.getElementById("rulesAlertsModal").classList.contains("hidden")) renderRulesModalContent();
             }
 
@@ -1930,6 +2152,8 @@
                 const empKey = String(empId), dKey = String(dayNum), cellKey = empKey + "_" + dKey;
                 if (!monthRec.assignments[empKey]) monthRec.assignments[empKey] = {};
                 const currentVal = monthRec.assignments[empKey][dKey] || null;
+                const oldSynced = Boolean(monthRec.syncedLeaves[cellKey]);
+                const oldOverride = Boolean(monthRec.overrides[cellKey]);
                 const targetBrush = explicitCode !== undefined ? explicitCode : state.activeBrush;
 
                 if (targetBrush === "CLEAR" || forcedOp === "clear") {
@@ -1937,6 +2161,7 @@
                     delete monthRec.assignments[empKey][dKey];
                     delete monthRec.syncedLeaves[cellKey];
                     delete monthRec.overrides[cellKey];
+                    pendingCellDeltas.push({ empId, day: dayNum, oldVal: currentVal, newVal: null, oldSynced, newSynced: false, oldOverride, newOverride: false });
                     recordCellAuditChange(empId, dayNum, currentVal, null);
                     return true;
                 }
@@ -1947,6 +2172,7 @@
                     delete monthRec.assignments[empKey][dKey];
                     delete monthRec.syncedLeaves[cellKey];
                     delete monthRec.overrides[cellKey];
+                    pendingCellDeltas.push({ empId, day: dayNum, oldVal: currentVal, newVal: null, oldSynced, newSynced: false, oldOverride, newOverride: false });
                     recordCellAuditChange(empId, dayNum, currentVal, null);
                     return true;
                 }
@@ -1954,6 +2180,7 @@
                 if (currentVal === targetBrush) return false;
                 monthRec.assignments[empKey][dKey] = targetBrush;
                 delete monthRec.syncedLeaves[cellKey];
+                pendingCellDeltas.push({ empId, day: dayNum, oldVal: currentVal, newVal: targetBrush, oldSynced, newSynced: false, oldOverride, newOverride: oldOverride });
                 recordCellAuditChange(empId, dayNum, currentVal, targetBrush);
                 return true;
             }
@@ -2125,6 +2352,7 @@
                             diffBadge.classList.add("hidden");
                         }
                     }
+                    updateMyPresenceStatus(false);
                 } else {
                     adminHeader.classList.add("hidden");
                     adminToolbar.classList.add("hidden");
@@ -2821,29 +3049,33 @@
 
             function applyDirectCellCode(empId, dayNum, codeOrClear, keepSelection) {
                 if (!canEditCurrentView() || !initialCloudLoaded) return false;
-                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                const mKey = state.currentMonthKey;
+                const monthRec = ensureMonthRecord(mKey);
                 if (monthRec.locked) {
                     showToast("This month is locked. Unlock it first to edit.", "error");
                     return false;
                 }
                 const forcedOp = codeOrClear === "CLEAR" ? "clear" : "apply";
-                pushUndoSnapshot();
                 pendingAuditChanges = [];
+                pendingCellDeltas = [];
                 const changed = applyPaintToCell(empId, dayNum, forcedOp, codeOrClear);
-                if (!changed) {
-                    undoStack.pop();
-                    updateUndoRedoButtons();
+                if (!changed || pendingCellDeltas.length === 0) {
+                    pendingAuditChanges = [];
+                    pendingCellDeltas = [];
                     if (!keepSelection) closeQuickCellPicker(false);
                     return false;
                 }
-                const monthTag = formatMonthBadge(state.currentMonthKey);
+                const deltas = pendingCellDeltas.slice();
+                pendingCellDeltas = [];
+                pushUndoCellDelta(mKey, deltas);
+                const monthTag = formatMonthBadge(mKey);
                 const summary = pendingAuditChanges.join(", ");
                 pendingAuditChanges = [];
                 if (!keepSelection) {
                     closeQuickCellPicker(false);
                 }
                 renderPreservingScroll();
-                persistDraft(`${monthTag} | ${summary}`);
+                persistDraftPatch(buildCellPatchEntries(mKey, deltas, false), `${monthTag} | ${summary}`);
                 showToast(summary, "info", { undoable: true });
                 return true;
             }
@@ -3355,7 +3587,8 @@
 
             function executeQuickSwap() {
                 if (!canEditCurrentView() || !initialCloudLoaded) return;
-                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                const mKey = state.currentMonthKey;
+                const monthRec = ensureMonthRecord(mKey);
                 if (monthRec.locked) { showToast("Month is locked.", "error"); return; }
 
                 const emp1Id = Number(document.getElementById("swapEmp1Select").value);
@@ -3368,38 +3601,42 @@
                 const emp2 = state.employees.find(e => e.id === emp2Id);
                 if (!emp1 || !emp2) return;
 
-                pushUndoSnapshot();
                 const e1Key = String(emp1Id), e2Key = String(emp2Id);
                 if (!monthRec.assignments[e1Key]) monthRec.assignments[e1Key] = {};
                 if (!monthRec.assignments[e2Key]) monthRec.assignments[e2Key] = {};
 
-                let swappedDays = 0;
+                const swapDeltas = [];
                 for (let d = dFrom; d <= dTo; d++) {
                     const dKey = String(d);
+                    const ck1 = e1Key + "_" + dKey, ck2 = e2Key + "_" + dKey;
                     const v1 = monthRec.assignments[e1Key][dKey] || null;
                     const v2 = monthRec.assignments[e2Key][dKey] || null;
                     if (v1 === v2) continue;
-                    swappedDays++;
+                    const oldS1 = Boolean(monthRec.syncedLeaves[ck1]), oldS2 = Boolean(monthRec.syncedLeaves[ck2]);
+                    const oldO1 = Boolean(monthRec.overrides[ck1]), oldO2 = Boolean(monthRec.overrides[ck2]);
+
                     if (v2) monthRec.assignments[e1Key][dKey] = v2; else delete monthRec.assignments[e1Key][dKey];
                     if (v1) monthRec.assignments[e2Key][dKey] = v1; else delete monthRec.assignments[e2Key][dKey];
-                    delete monthRec.syncedLeaves[e1Key + "_" + dKey];
-                    delete monthRec.syncedLeaves[e2Key + "_" + dKey];
-                    delete monthRec.overrides[e1Key + "_" + dKey];
-                    delete monthRec.overrides[e2Key + "_" + dKey];
+                    delete monthRec.syncedLeaves[ck1];
+                    delete monthRec.syncedLeaves[ck2];
+                    delete monthRec.overrides[ck1];
+                    delete monthRec.overrides[ck2];
+
+                    swapDeltas.push({ empId: emp1Id, day: d, oldVal: v1, newVal: v2, oldSynced: oldS1, newSynced: false, oldOverride: oldO1, newOverride: false });
+                    swapDeltas.push({ empId: emp2Id, day: d, oldVal: v2, newVal: v1, oldSynced: oldS2, newSynced: false, oldOverride: oldO2, newOverride: false });
                 }
 
-                if (swappedDays === 0) {
-                    undoStack.pop();
-                    updateUndoRedoButtons();
+                if (swapDeltas.length === 0) {
                     showToast("No differences to swap.", "info");
                     return;
                 }
 
+                pushUndoCellDelta(mKey, swapDeltas);
                 const dayLabel = dFrom === dTo ? `Day ${dFrom}` : `Days ${dFrom}–${dTo}`;
                 const summary = `Swapped ${emp1.name} ⇄ ${emp2.name} (${dayLabel})`;
                 closeModal("quickSwapModal");
                 renderPreservingScroll();
-                persistDraft(`${formatMonthBadge(state.currentMonthKey)} | ${summary}`);
+                persistDraftPatch(buildCellPatchEntries(mKey, swapDeltas, false), `${formatMonthBadge(mKey)} | ${summary}`);
                 showToast(summary, "success", { undoable: true });
             }
 
@@ -3519,7 +3756,7 @@
                         });
                     });
                     renderPreservingScroll();
-                    persistDraft("Synced " + leaveCount + " leave(s) & " + trainingCount + " training day(s) from " + sourcePath);
+                    persistDraftMonthPatch(state.currentMonthKey, "Synced " + leaveCount + " leave(s) & " + trainingCount + " training day(s) from " + sourcePath);
                     resEl.className = "text-xs font-extrabold text-center text-emerald-700";
                     resEl.textContent = "✅ Synced " + leaveCount + " leave(s) (V) & " + trainingCount + " training day(s) (T)!";
                 });
@@ -4956,7 +5193,7 @@
                     const blockSummary = cycleMode === "shortA" ? "Max 5d (A:3-4, B/C:4-5)" : "Max 5d (A:3-5, B/C:4-5)";
                     closeModal("autoGenModal");
                     renderPreservingScroll();
-                    persistDraft("Auto-generated " + formatMonthBadge(state.currentMonthKey) + ` (Balanced Optimizer, ${blockSummary}, Limits A:${minA}-${capA}, B:${minB}-${capB}, C:${minC}-${capC})` + prevSourceNote);
+                    persistDraftMonthPatch(state.currentMonthKey, "Auto-generated " + formatMonthBadge(state.currentMonthKey) + ` (Balanced Optimizer, ${blockSummary}, Limits A:${minA}-${capA}, B:${minB}-${capB}, C:${minC}-${capC})` + prevSourceNote, { autoGenSettings: state.autoGenSettings });
                     showToast(
                         (bestHard === 0
                             ? "Auto-generated balanced roster (0 rule violations, max 5 consecutive days)!"
@@ -5125,7 +5362,7 @@
                 const action = actionEl.dataset.action;
 
                 if (action === "close-modal") closeModal(actionEl.dataset.modal);
-                else if (action === "sign-out" && authInstance) { closeQuickCellPicker(true); state.editMode = "safe"; authInstance.signOut(); }
+                else if (action === "sign-out" && authInstance) { closeQuickCellPicker(true); state.editMode = "safe"; teardownSupervisorPresence(); authInstance.signOut(); }
                 else if (action === "open-change-password") { document.getElementById("curPassInput").value = ""; document.getElementById("newPassInput").value = ""; document.getElementById("confPassInput").value = ""; document.getElementById("passChangeError").classList.add("hidden"); openModal("changePasswordModal"); }
                 else if (action === "prev-month") {
                     if (state.currentMonthKey === "2026-12") return;
@@ -5210,7 +5447,7 @@
                     pushUndoSnapshot();
                     state.months[state.currentMonthKey] = JSON.parse(JSON.stringify(found.monthRecord));
                     renderPreservingScroll();
-                    persistDraft("Restored approved " + formatMonthBadge(state.currentMonthKey) + " (" + ver + ") into Draft");
+                    persistDraftMonthPatch(state.currentMonthKey, "Restored approved " + formatMonthBadge(state.currentMonthKey) + " (" + ver + ") into Draft");
                     showToast("Restored " + ver + " into Draft!", "success");
                 }
                 else if (action === "publish-draft" && state.isAdmin) openPublishConfirmModal();
@@ -5260,9 +5497,9 @@
                 else if (action === "add-sep-rule" && canEditCurrentView()) {
                     const e1 = document.getElementById("ruleEmp1Select").value, e2 = document.getElementById("ruleEmp2Select").value;
                     if (!e1 || !e2 || e1 === e2) return;
-                    pushUndoSnapshot(); state.separationRules.push({ emp1: e1, emp2: e2 }); renderPreservingScroll(); persistDraft("Added non-coincidence rule"); renderRulesModalContent();
+                    pushUndoSnapshot(); state.separationRules.push({ emp1: e1, emp2: e2 }); renderPreservingScroll(); persistDraftFieldPatch({ separationRules: state.separationRules }, "Added non-coincidence rule"); renderRulesModalContent();
                 } else if (action === "remove-sep-rule" && canEditCurrentView()) {
-                    pushUndoSnapshot(); state.separationRules.splice(Number(actionEl.dataset.idx), 1); renderPreservingScroll(); persistDraft("Removed non-coincidence rule"); renderRulesModalContent();
+                    pushUndoSnapshot(); state.separationRules.splice(Number(actionEl.dataset.idx), 1); renderPreservingScroll(); persistDraftFieldPatch({ separationRules: state.separationRules }, "Removed non-coincidence rule"); renderRulesModalContent();
                 } else if (action === "toggle-alert-override" && canEditCurrentView()) toggleCellOverride(actionEl.dataset.ck1, actionEl.dataset.ck2 || null);
                 else if (action === "open-tools-drawer" && state.isAdmin) openToolsDrawer();
                 else if (action === "close-tools-drawer") closeToolsDrawer();
@@ -5275,8 +5512,8 @@
                 } else if (action === "save-dept-title-inline" && canEditCurrentView()) {
                     const val = document.getElementById("adminDeptTitleInput").value.trim();
                     if (!val) return;
-                    pushUndoSnapshot(); state.departmentTitle = val; renderPreservingScroll(); persistDraft("Updated department title to " + val);
-                } else if (action === "reset-dimensions" && canEditCurrentView()) { pushUndoSnapshot(); state.dimensions = { ...DEFAULT_DIMENSIONS }; renderPreservingScroll(); persistDraft("Reset layout sizes"); }
+                    pushUndoSnapshot(); state.departmentTitle = val; renderPreservingScroll(); persistDraftFieldPatch({ departmentTitle: val }, "Updated department title to " + val);
+                } else if (action === "reset-dimensions" && canEditCurrentView()) { pushUndoSnapshot(); state.dimensions = { ...DEFAULT_DIMENSIONS }; renderPreservingScroll(); persistDraftFieldPatch({ dimensions: { ...state.dimensions } }, "Reset layout sizes"); }
                 else if (action === "set-safe-mode" && canEditCurrentView()) {
                     state.editMode = "safe";
                     closeQuickCellPicker(false);
@@ -5340,8 +5577,8 @@
                 else if (action === "remove-counter-row" && canEditCurrentView()) {
                     const codeToRemove = actionEl.dataset.code;
                     if (CORE_COUNTER_CODES.includes(codeToRemove)) return;
-                    pushUndoSnapshot(); const monthRec = ensureMonthRecord(state.currentMonthKey); monthRec.counterRows = monthRec.counterRows.filter(c => c !== codeToRemove); renderPreservingScroll(); persistDraft("Removed counter row");
-                } else if (action === "toggle-month-lock" && canEditCurrentView()) { pushUndoSnapshot(); const monthRec = ensureMonthRecord(state.currentMonthKey); monthRec.locked = !monthRec.locked; renderPreservingScroll(); persistDraft("Toggled month lock"); }
+                    pushUndoSnapshot(); const monthRec = ensureMonthRecord(state.currentMonthKey); monthRec.counterRows = monthRec.counterRows.filter(c => c !== codeToRemove); renderPreservingScroll(); persistDraftPatch({ [`months/${state.currentMonthKey}/counterRows`]: monthRec.counterRows }, "Removed counter row");
+                } else if (action === "toggle-month-lock" && canEditCurrentView()) { pushUndoSnapshot(); const monthRec = ensureMonthRecord(state.currentMonthKey); monthRec.locked = !monthRec.locked; renderPreservingScroll(); persistDraftPatch({ [`months/${state.currentMonthKey}/locked`]: monthRec.locked }, "Toggled month lock"); }
                 else if (action === "copy-prev-month" && canEditCurrentView()) {
                     const monthRec = ensureMonthRecord(state.currentMonthKey);
                     if (monthRec.locked) { showToast("Unlock current month first.", "error"); return; }
@@ -5355,7 +5592,7 @@
                     const copiedAssign = {};
                     Object.keys(prevRec.assignments).forEach(empId => { copiedAssign[empId] = {}; Object.keys(prevRec.assignments[empId]).forEach(dKey => { if (Number(dKey) <= maxDaysCurr) copiedAssign[empId][dKey] = prevRec.assignments[empId][dKey]; }); });
                     monthRec.assignments = copiedAssign; monthRec.counterRows = [...(prevRec.counterRows || [])]; monthRec.syncedLeaves = {}; monthRec.overrides = {};
-                    renderPreservingScroll(); persistDraft("Copied shifts from " + formatMonthBadge(prevKey));
+                    renderPreservingScroll(); persistDraftMonthPatch(state.currentMonthKey, "Copied shifts from " + formatMonthBadge(prevKey));
                 } else if (action === "open-backups-modal" && state.isAdmin) openCloudBackupsModal();
                 else if (action === "create-manual-backup" && canEditCurrentView()) { createCloudBackupSnapshot("Manual Backup (" + formatMonthBadge(state.currentMonthKey) + ")").then(() => { showToast("Backup snapshot saved!", "success"); openCloudBackupsModal(); }); }
                 else if (action === "restore-cloud-backup" && canEditCurrentView()) restoreCloudBackup(actionEl.dataset.key);
@@ -5379,7 +5616,7 @@
                     monthRec.locked = false;
                     closeModal("clearMonthModal");
                     renderPreservingScroll();
-                    persistDraft("Cleared month " + formatMonthBadge(state.currentMonthKey));
+                    persistDraftMonthPatch(state.currentMonthKey, "Cleared month " + formatMonthBadge(state.currentMonthKey));
                 }
                 else if (action === "open-autogen-modal" && state.isAdmin) { if (!state.viewingDraft) { showToast("Switch to Draft Mode first.", "warning"); return; } openAutoGenModal(); }
                 else if (action === "autogen-select-all") document.querySelectorAll(".autogen-emp-checkbox").forEach(cb => { cb.checked = true; });
@@ -5470,18 +5707,19 @@
                         openQuickCellPicker(empId, dayNum, cell);
                         return;
                     }
-                    pushUndoSnapshot();
                     pendingAuditChanges = [];
+                    pendingCellDeltas = [];
                     if (applyPaintToCell(empId, dayNum, "clear")) {
-                        const monthTag = formatMonthBadge(state.currentMonthKey);
+                        const mKey = state.currentMonthKey;
+                        const deltas = pendingCellDeltas.slice();
+                        pendingCellDeltas = [];
+                        const monthTag = formatMonthBadge(mKey);
                         const summary = pendingAuditChanges.join(", ");
                         pendingAuditChanges = [];
+                        pushUndoCellDelta(mKey, deltas);
                         renderPreservingScroll();
-                        persistDraft(`${monthTag} | ${summary}`);
+                        persistDraftPatch(buildCellPatchEntries(mKey, deltas, false), `${monthTag} | ${summary}`);
                         showToast(summary, "info", { undoable: true });
-                    } else {
-                        undoStack.pop();
-                        updateUndoRedoButtons();
                     }
                 });
 
@@ -5491,8 +5729,8 @@
                     if (altKey) { toggleCellOverride(empId + "_" + dayNum, null); return true; }
                     const monthRec = ensureMonthRecord(state.currentMonthKey);
                     if (monthRec.locked) { showToast("Month is locked.", "error"); return false; }
-                    pushUndoSnapshot();
                     pendingAuditChanges = [];
+                    pendingCellDeltas = [];
                     const existing = (monthRec.assignments[String(empId)] || {})[String(dayNum)] || null;
                     paintOp = (state.activeBrush !== "CLEAR" && existing === state.activeBrush) ? "clear" : "apply";
                     isPainting = true;
@@ -5572,17 +5810,24 @@
                 if (isPainting) {
                     isPainting = false;
                     paintVisited.clear();
-                    if (pendingAuditChanges.length > 0) {
-                        const monthTag = formatMonthBadge(state.currentMonthKey);
+                    const deltas = pendingCellDeltas.slice();
+                    pendingCellDeltas = [];
+                    if (deltas.length > 0) {
+                        const mKey = state.currentMonthKey;
+                        const monthTag = formatMonthBadge(mKey);
                         const summary = pendingAuditChanges.length <= 6
                             ? pendingAuditChanges.join(", ")
                             : pendingAuditChanges.slice(0, 6).join(", ") + ` (+${pendingAuditChanges.length - 6} more)`;
                         pendingAuditChanges = [];
-                        persistDraft(`${monthTag} | ${summary}`);
+                        pushUndoCellDelta(mKey, deltas);
+                        persistDraftPatch(buildCellPatchEntries(mKey, deltas, false), `${monthTag} | ${summary}`);
                         showToast(summary, "info", { undoable: true });
                     } else {
-                        undoStack.pop();
-                        updateUndoRedoButtons();
+                        pendingAuditChanges = [];
+                        if (state.viewingDraft && draftCache) {
+                            applyPayloadToState(draftCache);
+                            renderPreservingScroll();
+                        }
                     }
                 }
             };
@@ -5615,7 +5860,7 @@
                 if (!canEditCurrentView()) return;
                 const titleVal = document.getElementById("rosterTitleInput").value.trim(), verVal = document.getElementById("rosterVersionInput").value.trim();
                 if (!titleVal || !verVal) return;
-                pushUndoSnapshot(); state.departmentTitle = titleVal; ensureMonthRecord(state.currentMonthKey).version = verVal; closeModal("editHeaderModal"); renderPreservingScroll(); persistDraft("Updated header/version");
+                pushUndoSnapshot(); state.departmentTitle = titleVal; ensureMonthRecord(state.currentMonthKey).version = verVal; closeModal("editHeaderModal"); renderPreservingScroll(); persistDraftPatch({ departmentTitle: titleVal, [`months/${state.currentMonthKey}/version`]: verVal }, "Updated header/version");
             });
 
             document.getElementById("editEmpForm").addEventListener("submit", function (e) {
@@ -5658,7 +5903,7 @@
                 pushUndoSnapshot();
                 const monthRec = ensureMonthRecord(state.currentMonthKey);
                 if (!CORE_COUNTER_CODES.includes(codeToAdd) && !monthRec.counterRows.includes(codeToAdd)) monthRec.counterRows.push(codeToAdd);
-                closeModal("addCounterRowModal"); renderPreservingScroll(); persistDraft("Added counter row: " + codeToAdd);
+                closeModal("addCounterRowModal"); renderPreservingScroll(); persistDraftPatch({ [`months/${state.currentMonthKey}/counterRows`]: monthRec.counterRows }, "Added counter row: " + codeToAdd);
             });
 
             function bootAppWithFirebase() {
@@ -5668,11 +5913,20 @@
                 publishedRef = dbInstance.ref(DB_BASE_PATH + "/published");
                 draftRef = dbInstance.ref(DB_BASE_PATH + "/draft");
                 approvedVersionsRef = dbInstance.ref(DB_BASE_PATH + "/approved_versions");
+                presenceRef = dbInstance.ref(DB_BASE_PATH + "/presence");
 
-                dbInstance.ref(".info/connected").on("value", snap => updateStatusBadge(snap.val() ? "connected" : "offline"));
+                dbInstance.ref(".info/connected").on("value", snap => {
+                    presenceConnected = Boolean(snap.val());
+                    updateStatusBadge(presenceConnected ? "connected" : "offline");
+                    if (presenceConnected && state.isAdmin && currentUsername) {
+                        setupSupervisorPresence();
+                    }
+                });
 
                 authInstance.onAuthStateChanged(function (user) {
                     if (!user) {
+                        teardownSupervisorPresence();
+                        draftNodeExistsInCloud = false;
                         currentAuthUser = null;
                         currentUsername = "";
                         state.isAdmin = false;
@@ -5702,6 +5956,8 @@
                     });
 
                     if (state.isAdmin) {
+                        setupSupervisorPresence();
+
                         approvedVersionsRef.on("value", function (snap) {
                             state.approvedVersionsMap = snap.val() || {};
                             renderPreservingScroll();
@@ -5711,16 +5967,20 @@
                             const val = snap.val();
                             initialCloudLoaded = true;
                             if (val) {
+                                draftNodeExistsInCloud = true;
                                 draftCache = val;
-                                if (state.viewingDraft) {
+                                if (state.viewingDraft && !isPainting) {
                                     applyPayloadToState(draftCache);
                                     renderPreservingScroll();
                                 }
-                            } else if (publishedCache) {
-                                draftCache = publishedCache;
-                                if (state.viewingDraft) {
-                                    applyPayloadToState(draftCache);
-                                    renderPreservingScroll();
+                            } else {
+                                draftNodeExistsInCloud = false;
+                                if (publishedCache) {
+                                    draftCache = publishedCache;
+                                    if (state.viewingDraft && !isPainting) {
+                                        applyPayloadToState(draftCache);
+                                        renderPreservingScroll();
+                                    }
                                 }
                             }
                         }, function (err) {
