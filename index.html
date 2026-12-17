@@ -1523,11 +1523,24 @@
                     normSet.add(norm);
                     fbKeySet.add(fbK);
                 };
+                // Only count versions that were ACTUALLY published & approved for THIS specific month
+                // (prevents empty draft stubs in publishedCache.months from falsely blocking V1 on a new month)
                 const mMap = (state.approvedVersionsMap && state.approvedVersionsMap[monthKey]) || {};
                 Object.values(mMap).forEach(item => { if (item && item.version) addVer(item.version); });
-                const pubRec = (publishedCache && publishedCache.months && publishedCache.months[monthKey]) || null;
-                if (pubRec && pubRec.version) addVer(pubRec.version);
                 return { displayList, normSet, fbKeySet };
+            }
+
+            function getLatestApprovedMonthEntry(monthKey) {
+                const mMap = (state.approvedVersionsMap && state.approvedVersionsMap[monthKey]) || {};
+                const list = Object.values(mMap).filter(item => item && item.monthRecord);
+                if (list.length === 0) return null;
+                list.sort((a, b) => {
+                    const na = Number(String(a.version || "").replace(/\D+/g, "")) || 0;
+                    const nb = Number(String(b.version || "").replace(/\D+/g, "")) || 0;
+                    return na !== nb ? na - nb : ((a.approvedAt || 0) - (b.approvedAt || 0));
+                });
+                const latest = list[list.length - 1];
+                return { version: latest.version || "V1", record: latest.monthRecord };
             }
 
             function isVersionAlreadyUsed(verStr, existingInfo) {
@@ -1560,7 +1573,14 @@
             }
 
             function computeDraftPublishedDiff(monthKey) {
-                const pubRec = (publishedCache && publishedCache.months && publishedCache.months[monthKey]) || null;
+                const latestApproved = getLatestApprovedMonthEntry(monthKey);
+                const rawPubRec = (publishedCache && publishedCache.months && publishedCache.months[monthKey]) || null;
+                const pubRec = latestApproved
+                    ? latestApproved.record
+                    : ((rawPubRec && monthRecHasAnyShifts(rawPubRec)) ? rawPubRec : null);
+                const pubVer = latestApproved
+                    ? latestApproved.version
+                    : (pubRec ? (pubRec.version || "V1") : null);
                 const draftRec = (state.months && state.months[monthKey]) || null;
                 const changedCells = new Set();
                 const changesList = [];
@@ -1568,7 +1588,7 @@
                 if (!pubRec || !draftRec) {
                     return {
                         hasPublished: Boolean(pubRec),
-                        publishedVersion: pubRec ? (pubRec.version || "V1") : null,
+                        publishedVersion: pubVer,
                         changedCells,
                         changesList,
                         affectedEmployeesCount: 0
@@ -1601,7 +1621,7 @@
                 });
                 return {
                     hasPublished: true,
-                    publishedVersion: pubRec.version || "V1",
+                    publishedVersion: pubVer,
                     changedCells,
                     changesList,
                     affectedEmployeesCount: affectedEmpSet.size
@@ -1763,6 +1783,8 @@
                         codes: payload.codes,
                         monthRecord: JSON.parse(JSON.stringify(monthRec))
                     };
+                    if (!state.approvedVersionsMap[state.currentMonthKey]) state.approvedVersionsMap[state.currentMonthKey] = {};
+                    state.approvedVersionsMap[state.currentMonthKey][verKey] = approvedSnap;
                     approvedVersionsRef.child(state.currentMonthKey).child(verKey).set(approvedSnap).catch(() => {});
                 }
                 closeModal("publishConfirmModal");
