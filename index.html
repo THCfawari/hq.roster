@@ -96,10 +96,61 @@
 
         .synced-leave-cell { box-shadow: inset 0 3px 0 0 #2563eb; }
         .alert-ring-cell { outline: 2.5px solid #dc2626; outline-offset: -2.5px; }
+        .selected-edit-cell { outline: 3px solid #2563eb !important; outline-offset: -2.5px; z-index: 4; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25); }
+        .paint-mode-active-card { box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.45) !important; border-color: #6366f1 !important; }
         .prev-week-cell { opacity: 0.78; cursor: not-allowed; }
+        .draft-diff-cell::after {
+            content: "";
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            width: 6px;
+            height: 6px;
+            border-radius: 9999px;
+            background-color: #2563eb;
+            box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.95);
+            pointer-events: none;
+            z-index: 2;
+        }
+        .today-col-header {
+            box-shadow: inset 0 3px 0 0 #0284c7, inset 2px 0 0 0 rgba(2, 132, 199, 0.55), inset -2px 0 0 0 rgba(2, 132, 199, 0.55);
+            position: relative;
+        }
+        .today-col-cell {
+            box-shadow: inset 2px 0 0 0 rgba(2, 132, 199, 0.5), inset -2px 0 0 0 rgba(2, 132, 199, 0.5);
+        }
+        .today-col-cell.synced-leave-cell {
+            box-shadow: inset 0 3px 0 0 #2563eb, inset 2px 0 0 0 rgba(2, 132, 199, 0.5), inset -2px 0 0 0 rgba(2, 132, 199, 0.5);
+        }
+        @media (hover: hover) {
+            #unifiedRosterWrapper td.crosshair-row-active {
+                background-color: #e0f2fe !important;
+            }
+            #unifiedRosterWrapper th.crosshair-col-active {
+                filter: brightness(0.92);
+                box-shadow: inset 0 -3px 0 0 #0284c7;
+            }
+        }
+        #adminToolsDrawer { transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+        #adminToolsDrawer.drawer-closed { transform: translateX(100%); pointer-events: none; }
+        #adminToolsDrawer.drawer-open { transform: translateX(0); pointer-events: auto; }
 
         tr.emp-row-dragging { opacity: 0.4; background-color: #dbeafe !important; }
         tr.emp-row-drag-over td { border-top: 3.5px solid #2563eb !important; }
+
+        @media print {
+            .selected-edit-cell { outline: none !important; box-shadow: none !important; }
+            .paint-mode-active-card { box-shadow: none !important; }
+            .draft-diff-cell::after { display: none !important; }
+            .today-col-header, .today-col-cell { box-shadow: none !important; }
+            .crosshair-row-active, .crosshair-col-active { filter: none !important; box-shadow: none !important; }
+        }
+        #unifiedRosterWrapper.pdf-exporting .selected-edit-cell { outline: none !important; box-shadow: none !important; }
+        #unifiedRosterWrapper.pdf-exporting .draft-diff-cell::after { display: none !important; }
+        #unifiedRosterWrapper.pdf-exporting .today-col-header,
+        #unifiedRosterWrapper.pdf-exporting .today-col-cell { box-shadow: none !important; }
+        #unifiedRosterWrapper.pdf-exporting .crosshair-row-active,
+        #unifiedRosterWrapper.pdf-exporting .crosshair-col-active { filter: none !important; box-shadow: none !important; }
 
         @media print {
             @page { size: A4 landscape; margin: 6mm; }
@@ -139,6 +190,38 @@
             visibility: visible !important;
             text-indent: 0 !important;
             font-weight: 800 !important;
+        }
+        #unifiedRosterWrapper tr.counter-summary-row td.counter-zero-alert {
+            background-color: #dc2626 !important;
+            color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
+            font-weight: 900 !important;
+        }
+        #unifiedRosterWrapper tr.counter-summary-row td.counter-over-cap {
+            background-color: #fecaca !important;
+            color: #991b1b !important;
+            -webkit-text-fill-color: #991b1b !important;
+            font-weight: 900 !important;
+        }
+        #unifiedRosterWrapper tr.counter-summary-row td.counter-under-min {
+            background-color: #fef3c7 !important;
+            color: #92400e !important;
+            -webkit-text-fill-color: #92400e !important;
+            font-weight: 900 !important;
+        }
+        @media print {
+            #unifiedRosterWrapper tr.counter-summary-row td.counter-over-cap,
+            #unifiedRosterWrapper tr.counter-summary-row td.counter-under-min {
+                background-color: #ffffff !important;
+                color: #000000 !important;
+                -webkit-text-fill-color: #000000 !important;
+            }
+        }
+        #unifiedRosterWrapper.pdf-exporting tr.counter-summary-row td.counter-over-cap,
+        #unifiedRosterWrapper.pdf-exporting tr.counter-summary-row td.counter-under-min {
+            background-color: #ffffff !important;
+            color: #000000 !important;
+            -webkit-text-fill-color: #000000 !important;
         }
 
         /* إخفاء الأزرار الزائدة وأيقونات القلم أثناء الطباعة و الـ PDF */
@@ -234,9 +317,12 @@
         <!-- Toast Container -->
         <div id="toastContainer" class="fixed bottom-4 right-3 left-3 sm:left-auto sm:right-5 z-50 flex flex-col gap-2 sm:max-w-md pointer-events-none no-print"></div>
 
+        <!-- Quick Cell Picker (Safe Mode Tap/Click Popover & Mobile Bottom Sheet) -->
+        <div id="quickCellPicker" class="hidden fixed z-50 bg-white rounded-2xl border-2 border-slate-300 shadow-2xl p-3 no-print" style="min-width: 240px; max-width: 340px;"></div>
+
         <!-- Top Application Bar -->
-        <header class="bg-white border-b border-slate-300 sticky top-0 z-30 shadow-xs no-print">
-            <div class="max-w-[1840px] mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <header class="bg-white border-b border-slate-300 sm:sticky sm:top-0 z-30 shadow-xs no-print">
+            <div class="max-w-[1840px] mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-2.5">
                 <div class="flex items-center gap-3 min-w-0">
                     <div class="w-10 h-10 rounded-xl bg-sky-700 text-white flex items-center justify-center shadow-xs shrink-0">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -323,167 +409,217 @@
         <!-- Main Workspace -->
         <main class="w-full px-2 sm:px-6 py-3.5 space-y-3.5 flex-1 flex flex-col items-center">
 
-            <!-- Clean 4-Card Supervisor Control Panel -->
-            <section id="adminHeaderControls" class="hidden w-full max-w-[1660px] no-print">
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-                    <!-- Group 1: Workflow -->
-                    <div class="bg-white rounded-2xl p-3 border border-slate-200 shadow-2xs space-y-2">
-                        <div class="text-[11px] font-extrabold text-slate-700 tracking-wide">Workflow</div>
-                        <div class="flex items-center gap-2 flex-wrap">
-                            <button type="button" data-action="publish-draft" id="publishDraftBtn"
-                                class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-700 hover:bg-emerald-800 text-white shadow-2xs transition cursor-pointer">
-                                📢 Publish &amp; Approve
+            <!-- Ultra-Slim Supervisor Command Bar (Option 3 Enhanced) -->
+            <section id="adminHeaderControls" class="hidden w-full max-w-[1660px] bg-white rounded-2xl border border-slate-200/90 shadow-xs px-2.5 sm:px-3.5 py-2 space-y-2 no-print transition-colors">
+                <!-- Row 1: Essential Daily Actions -->
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                        <button type="button" data-action="publish-draft" id="publishDraftBtn"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition cursor-pointer">
+                            <span>📢 <span class="hidden sm:inline">Publish &amp; Approve</span><span class="sm:hidden">Publish</span></span>
+                            <span id="publishDiffCountBadge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-black bg-white text-emerald-800 leading-tight shadow-2xs">0</span>
+                        </button>
+                        <button type="button" data-action="open-autogen-modal"
+                            class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition cursor-pointer">
+                            ✨ Auto-Gen
+                        </button>
+
+                        <div class="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                            <button type="button" data-action="undo-action" id="undoBtn" disabled title="Undo (Ctrl+Z)"
+                                class="px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-white border-r border-slate-200 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                                ↶ <span class="hidden md:inline">Undo</span>
                             </button>
-                            <button type="button" data-action="toggle-draft-published" id="toggleDraftPubBtn"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition cursor-pointer">
-                                👁 View Published
-                            </button>
-                            <div class="inline-flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
-                                <button type="button" data-action="undo-action" id="undoBtn" disabled
-                                    class="px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 border-r border-slate-200 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
-                                    ↶ Undo
-                                </button>
-                                <button type="button" data-action="redo-action" id="redoBtn" disabled
-                                    class="px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
-                                    ↷ Redo
-                                </button>
-                            </div>
-                            <button type="button" data-action="open-autogen-modal"
-                                class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition cursor-pointer">
-                                ✨ Auto-Gen
+                            <button type="button" data-action="redo-action" id="redoBtn" disabled title="Redo (Ctrl+Y)"
+                                class="px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-white transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                                ↷ <span class="hidden md:inline">Redo</span>
                             </button>
                         </div>
-                        <div id="approvedVersionsBar" class="hidden pt-1.5 border-t border-slate-100 flex items-center gap-1.5 flex-wrap text-xs"></div>
+
+                        <button type="button" data-action="toggle-draft-published" id="toggleDraftPubBtn"
+                            class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition cursor-pointer">
+                            👁 View Published
+                        </button>
+
+                        <button type="button" data-action="open-rules-modal" id="topAlertsBtn"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition cursor-pointer">
+                            <span>⚠️ Alerts</span>
+                            <span id="topAlertsCountBadge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300 leading-tight">0</span>
+                        </button>
+
+                        <button type="button" data-action="toggle-arrange-staff" id="arrangeModeInlineBanner"
+                            class="hidden px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-sky-600 hover:bg-sky-700 text-white shadow-2xs transition cursor-pointer">
+                            ✓ Done Arranging Staff
+                        </button>
                     </div>
 
-                    <!-- Group 2: Data Insights -->
-                    <div class="bg-white rounded-2xl p-3 border border-slate-200 shadow-2xs space-y-2">
-                        <div class="text-[11px] font-extrabold text-slate-700 tracking-wide">Data Insights</div>
-                        <div class="flex items-center gap-2 flex-wrap">
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" data-action="open-tools-drawer" id="openToolsDrawerBtn"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-900 hover:bg-slate-800 text-white shadow-2xs transition cursor-pointer">
+                            <span>⚙️</span>
+                            <span>Tools &amp; Settings</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Row 2: Compact Safe/Paint Mode + Colored Shift Brushes (only visible in Draft Mode) -->
+                <div id="adminPaintToolbar" class="hidden pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 transition-colors">
+                    <div id="adminBrushPalette" class="flex items-center gap-1.5 flex-wrap"></div>
+                    <div id="editModeTipBanner" class="text-[11px] font-semibold text-emerald-800 bg-emerald-50/80 px-2.5 py-1 rounded-lg border border-emerald-200/80">
+                        ✋ <strong>Safe Mode:</strong> Scroll freely · Tap cell to edit
+                    </div>
+                </div>
+
+                <!-- Row 3: Approved Versions (auto-hidden when none exist) -->
+                <div id="approvedVersionsBar" class="hidden pt-1.5 border-t border-slate-100 flex items-center gap-1.5 flex-wrap text-xs"></div>
+            </section>
+
+            <!-- Slide-Over Tools & Settings Drawer -->
+            <div id="adminToolsDrawerBackdrop" data-action="close-tools-drawer" class="hidden fixed inset-0 z-40 bg-slate-900/20 backdrop-blur-[1px] no-print"></div>
+            <aside id="adminToolsDrawer" class="drawer-closed fixed top-0 right-0 bottom-0 z-40 w-[320px] sm:w-[360px] max-w-[92vw] bg-white border-l border-slate-200 shadow-2xl flex flex-col no-print">
+                <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50/80 shrink-0">
+                    <div class="flex items-center gap-2">
+                        <span class="text-base">⚙️</span>
+                        <h3 class="text-sm font-extrabold text-slate-900">Tools &amp; Settings</h3>
+                    </div>
+                    <button type="button" data-action="close-tools-drawer"
+                        class="w-8 h-8 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 font-extrabold text-xs flex items-center justify-center cursor-pointer">
+                        ✕
+                    </button>
+                </div>
+
+                <div class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-5 text-xs">
+                    <!-- Section 1: Data Insights -->
+                    <div class="space-y-1.5">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-1">Data Insights</div>
+                        <div class="space-y-1.5">
+                            <button type="button" data-action="open-fairness-modal"
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold border border-slate-200 transition cursor-pointer text-left">
+                                <span class="flex items-center gap-2.5"><span>📊</span><span>Staff Summary</span></span>
+                                <span class="text-slate-400 text-[11px]">›</span>
+                            </button>
                             <button type="button" data-action="open-sync-leaves"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition cursor-pointer">
-                                ⇄ Sync Leaves
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold border border-slate-200 transition cursor-pointer text-left">
+                                <span class="flex items-center gap-2.5"><span>⇄</span><span>Sync Leaves</span></span>
+                                <span class="text-slate-400 text-[11px]">›</span>
                             </button>
                             <button type="button" data-action="open-rules-modal"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer">
-                                ⚠️ Rules &amp; Alerts
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold border border-slate-200 transition cursor-pointer text-left">
+                                <span class="flex items-center gap-2.5"><span>⚠️</span><span>Rules &amp; Alerts</span></span>
+                                <span class="flex items-center gap-1.5">
+                                    <span id="drawerAlertsCountBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300">0</span>
+                                    <span class="text-slate-400 text-[11px]">›</span>
+                                </span>
                             </button>
                             <button type="button" data-action="open-receipts-modal"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 transition cursor-pointer">
-                                👁 Read Receipts
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold border border-slate-200 transition cursor-pointer text-left">
+                                <span class="flex items-center gap-2.5"><span>👁</span><span>Read Receipts</span></span>
+                                <span class="text-slate-400 text-[11px]">›</span>
                             </button>
                             <button type="button" data-action="open-audit-modal"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition cursor-pointer">
-                                📋 Audit Log
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold border border-slate-200 transition cursor-pointer text-left">
+                                <span class="flex items-center gap-2.5"><span>📋</span><span>Audit Log</span></span>
+                                <span class="text-slate-400 text-[11px]">›</span>
                             </button>
                             <button type="button" data-action="open-backups-modal"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition cursor-pointer">
-                                🛡️ Backups
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold border border-slate-200 transition cursor-pointer text-left">
+                                <span class="flex items-center gap-2.5"><span>🛡️</span><span>Cloud Backups</span></span>
+                                <span class="text-slate-400 text-[11px]">›</span>
                             </button>
                         </div>
                     </div>
 
-                    <!-- Group 3: Staff & Roster Management -->
-                    <div class="bg-white rounded-2xl p-3 border border-slate-200 shadow-2xs space-y-2">
-                        <div class="text-[11px] font-extrabold text-slate-700 tracking-wide">Staff &amp; Roster Management</div>
-                        <div class="flex items-center gap-2 flex-wrap">
+                    <!-- Section 2: Staff & Roster -->
+                    <div class="space-y-1.5 pt-3 border-t border-slate-100">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-1">Staff &amp; Roster</div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" data-action="open-quick-swap-modal"
+                                class="col-span-2 px-3 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 font-extrabold border border-sky-200 transition cursor-pointer text-center">
+                                ⇄ Quick Swap Shifts
+                            </button>
                             <button type="button" data-action="add-employee"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition cursor-pointer">
+                                class="px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold border border-slate-200 transition cursor-pointer text-center">
                                 + Add Employee
                             </button>
                             <button type="button" data-action="toggle-arrange-staff" id="arrangeStaffBtn"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition cursor-pointer">
+                                class="px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold border border-slate-200 transition cursor-pointer text-center">
                                 ↕️ Arrange Staff
                             </button>
                             <button type="button" data-action="open-add-code-modal"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition cursor-pointer">
-                                + Add Code
+                                class="col-span-2 px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-bold border border-slate-200 transition cursor-pointer text-center">
+                                + Add Shift Code
                             </button>
                         </div>
                     </div>
 
-                    <!-- Group 4: Month Tools -->
-                    <div class="bg-white rounded-2xl p-3 border border-slate-200 shadow-2xs space-y-2">
-                        <div class="text-[11px] font-extrabold text-slate-700 tracking-wide">Month Tools</div>
-                        <div class="flex items-center gap-2 flex-wrap">
+                    <!-- Section 3: Month Tools -->
+                    <div class="space-y-1.5 pt-3 border-t border-slate-100">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-1">Month Tools</div>
+                        <div class="grid grid-cols-2 gap-2">
                             <button type="button" data-action="toggle-prev-week" id="togglePrevWeekBtn"
-                                class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition cursor-pointer"
+                                class="col-span-2 px-3 py-2.5 rounded-xl font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition cursor-pointer text-center"
                                 title="Show/Hide Last 7 Days of Previous Month">
                                 👁 Hide Prev 7d
                             </button>
                             <button type="button" data-action="copy-prev-month"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition cursor-pointer">
+                                class="px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold border border-slate-200 transition cursor-pointer text-center">
                                 Copy Prev Month
                             </button>
                             <button type="button" data-action="toggle-month-lock" id="lockMonthBtn"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition cursor-pointer">
+                                class="px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold border border-slate-200 transition cursor-pointer text-center">
                                 Lock Month
                             </button>
                             <button type="button" data-action="export-csv"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition cursor-pointer">
+                                class="px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold border border-slate-200 transition cursor-pointer text-center">
                                 Export CSV
                             </button>
                             <button type="button" data-action="open-clear-month-modal"
-                                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-rose-50 text-rose-700 border border-slate-300 hover:border-rose-200 transition cursor-pointer">
+                                class="px-3 py-2.5 rounded-xl bg-white hover:bg-rose-50 text-rose-700 font-bold border border-rose-200 transition cursor-pointer text-center">
                                 Clear Month
                             </button>
                         </div>
                     </div>
-                </div>
-            </section>
 
-            <!-- Admin Paint Brush & Layout Size Panel -->
-            <section id="adminPaintToolbar" class="hidden w-full max-w-[1660px] bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-300 shadow-xs space-y-2.5 no-print">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex items-center gap-2 flex-wrap">
-                        <span class="text-xs font-extrabold text-slate-800 shrink-0">Brush:</span>
-                        <div id="adminBrushPalette" class="flex items-center gap-1.5 flex-wrap"></div>
-                    </div>
-                    <div class="text-[11px] font-medium text-slate-600 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
-                        <strong>Tip:</strong> Tap/drag cells to paint. Right-click to clear. <strong>Alt+Click</strong> to override alert.
-                    </div>
-                </div>
+                    <!-- Section 4: Department Title & Layout Sizes -->
+                    <div class="space-y-2.5 pt-3 border-t border-slate-100">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-1">Title &amp; Layout Sizes</div>
+                        <div class="flex items-center gap-1.5 bg-slate-50 p-2 rounded-xl border border-slate-200">
+                            <input type="text" id="adminDeptTitleInput" maxlength="32" value="OCC / THC HQ"
+                                class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-black text-slate-900 focus:outline-none focus:border-indigo-500">
+                            <button type="button" data-action="save-dept-title-inline"
+                                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition cursor-pointer shrink-0">
+                                Apply
+                            </button>
+                        </div>
 
-                <div class="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
-                    <div class="inline-flex items-center gap-2 bg-emerald-50/70 px-2.5 py-1 rounded-xl border border-emerald-200">
-                        <label for="adminDeptTitleInput" class="text-[11px] font-extrabold text-emerald-950 whitespace-nowrap">Title:</label>
-                        <input type="text" id="adminDeptTitleInput" maxlength="32" value="OCC / THC HQ"
-                            class="w-32 sm:w-44 px-2 py-1 rounded-lg border border-emerald-300 bg-white text-xs font-black text-slate-900 focus:outline-none">
-                        <button type="button" data-action="save-dept-title-inline"
-                            class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition cursor-pointer">
-                            Apply
-                        </button>
-                    </div>
-
-                    <div class="hidden lg:flex items-center gap-2.5 flex-wrap">
-                        <span class="text-xs font-extrabold text-slate-800">Layout Sizes:</span>
-                        <label class="inline-flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200 text-[11px] font-bold text-slate-700">
-                            <span>Name Col:</span>
-                            <input type="range" id="dimEmpWidthRange" min="140" max="360" step="5" value="210" class="w-16 accent-sky-600">
-                            <input type="number" id="dimEmpWidthNum" min="140" max="360" value="210" class="w-12 px-1 py-0.5 rounded border border-slate-300 text-center font-extrabold bg-white">
-                        </label>
-                        <label class="inline-flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200 text-[11px] font-bold text-slate-700">
-                            <span>Day Col:</span>
-                            <input type="range" id="dimDayWidthRange" min="26" max="56" step="1" value="34" class="w-16 accent-sky-600">
-                            <input type="number" id="dimDayWidthNum" min="26" max="56" value="34" class="w-11 px-1 py-0.5 rounded border border-slate-300 text-center font-extrabold bg-white">
-                        </label>
-                        <label class="inline-flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200 text-[11px] font-bold text-slate-700">
-                            <span>Divider:</span>
-                            <input type="range" id="dimDividerWidthRange" min="12" max="48" step="2" value="24" class="w-16 accent-sky-600">
-                            <input type="number" id="dimDividerWidthNum" min="12" max="48" value="24" class="w-11 px-1 py-0.5 rounded border border-slate-300 text-center font-extrabold bg-white">
-                        </label>
-                        <label class="inline-flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200 text-[11px] font-bold text-slate-700">
-                            <span>Row Height:</span>
-                            <input type="range" id="dimRowHeightRange" min="24" max="52" step="1" value="32" class="w-16 accent-sky-600">
-                            <input type="number" id="dimRowHeightNum" min="24" max="52" value="32" class="w-11 px-1 py-0.5 rounded border border-slate-300 text-center font-extrabold bg-white">
-                        </label>
-                        <button type="button" data-action="reset-dimensions"
-                            class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300">
-                            Reset
-                        </button>
+                        <div class="space-y-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                            <label class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
+                                <span class="w-20 shrink-0">Name Col</span>
+                                <input type="range" id="dimEmpWidthRange" min="140" max="360" step="5" value="210" class="flex-1 accent-indigo-600">
+                                <input type="number" id="dimEmpWidthNum" min="140" max="360" value="210" class="w-12 px-1 py-0.5 rounded border border-slate-300 text-center font-extrabold bg-white">
+                            </label>
+                            <label class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
+                                <span class="w-20 shrink-0">Day Col</span>
+                                <input type="range" id="dimDayWidthRange" min="26" max="56" step="1" value="34" class="flex-1 accent-indigo-600">
+                                <input type="number" id="dimDayWidthNum" min="26" max="56" value="34" class="w-12 px-1 py-0.5 rounded border border-slate-300 text-center font-extrabold bg-white">
+                            </label>
+                            <label class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
+                                <span class="w-20 shrink-0">Divider</span>
+                                <input type="range" id="dimDividerWidthRange" min="12" max="48" step="2" value="24" class="flex-1 accent-indigo-600">
+                                <input type="number" id="dimDividerWidthNum" min="12" max="48" value="24" class="w-12 px-1 py-0.5 rounded border border-slate-300 text-center font-extrabold bg-white">
+                            </label>
+                            <label class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
+                                <span class="w-20 shrink-0">Row Height</span>
+                                <input type="range" id="dimRowHeightRange" min="24" max="52" step="1" value="32" class="flex-1 accent-indigo-600">
+                                <input type="number" id="dimRowHeightNum" min="24" max="52" value="32" class="w-12 px-1 py-0.5 rounded border border-slate-300 text-center font-extrabold bg-white">
+                            </label>
+                            <button type="button" data-action="reset-dimensions"
+                                class="w-full mt-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer">
+                                Reset Default Sizes
+                            </button>
+                        </div>
                     </div>
                 </div>
-            </section>
+            </aside>
 
             <!-- Unified Roster Container -->
             <section id="rosterOuterCard" style="width: fit-content; max-width: 100%;" class="bg-white rounded-2xl border border-slate-300 shadow-sm p-2 sm:p-4 overflow-hidden">
@@ -818,6 +954,167 @@
         </div>
     </div>
 
+    <!-- Publish & Version Guard Modal -->
+    <div id="publishConfirmModal" class="fixed inset-0 z-50 hidden bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-lg w-full max-h-[88vh] overflow-y-auto p-5 shadow-2xl border border-slate-200 space-y-4 text-xs">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                    <h3 class="text-base font-extrabold text-slate-900">📢 Publish &amp; Approve Roster</h3>
+                    <p id="publishModalMonthLabel" class="text-[11px] font-bold text-slate-500 mt-0.5"></p>
+                </div>
+                <button type="button" data-action="close-modal" data-modal="publishConfirmModal" class="px-2 py-1 rounded-lg hover:bg-slate-100 text-slate-500 font-bold text-xs cursor-pointer">✕</button>
+            </div>
+
+            <!-- Version Collision Guard Banner -->
+            <div id="publishVersionStatusBox" class="p-3 rounded-xl border space-y-1"></div>
+
+            <!-- Version Input & Quick Next Suggestion -->
+            <div class="space-y-1.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div class="flex items-center justify-between gap-2">
+                    <label for="publishVersionInput" class="font-extrabold text-slate-800">Version Label (رقم النسخة)</label>
+                    <span id="publishExistingVersionsHint" class="text-[10px] font-bold text-slate-500"></span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="text" id="publishVersionInput" maxlength="14" placeholder="e.g. V2"
+                        class="flex-1 px-3 py-2 rounded-xl border-2 border-slate-300 bg-white text-sm font-black text-slate-900 focus:outline-none focus:border-indigo-500">
+                    <button type="button" id="publishUseSuggestedVerBtn" data-action="apply-suggested-version"
+                        class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shrink-0 cursor-pointer shadow-2xs transition">
+                        ✨ Use V2
+                    </button>
+                </div>
+            </div>
+
+            <!-- Active Alerts Reminder (if any) -->
+            <div id="publishAlertsReminderBox" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold flex items-center justify-between gap-2">
+                <span id="publishAlertsReminderText"></span>
+                <button type="button" data-action="open-rules-from-publish" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-extrabold text-[11px] shrink-0 cursor-pointer hover:bg-amber-100">View Alerts</button>
+            </div>
+
+            <!-- Draft vs Published Change Summary -->
+            <div class="space-y-2">
+                <div id="publishDiffSummaryHeader" class="font-extrabold text-slate-800"></div>
+                <div id="publishDiffDetailsList" class="max-h-44 overflow-y-auto custom-scrollbar space-y-1.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200"></div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" data-action="close-modal" data-modal="publishConfirmModal" class="px-4 py-2 rounded-xl font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">Cancel</button>
+                <button type="button" id="confirmPublishBtn" data-action="confirm-publish-draft"
+                    class="px-5 py-2 rounded-xl font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
+                    📢 Confirm &amp; Publish
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Staff Summary Modal -->
+    <div id="fairnessSummaryModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-3 text-xs">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
+                <div>
+                    <h3 class="text-base font-extrabold text-slate-900">📊 Staff Summary</h3>
+                    <p id="fairnessMonthSubtitle" class="text-[11px] font-bold text-slate-500 mt-0.5"></p>
+                </div>
+                <button type="button" data-action="close-modal" data-modal="fairnessSummaryModal" class="px-2.5 py-1 rounded-lg hover:bg-slate-100 text-slate-500 font-bold text-xs cursor-pointer">✕</button>
+            </div>
+            <!-- Scope Switcher: Current Month / Full Year / All Scheduled Months / Custom Range -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200 shrink-0">
+                <div class="inline-flex items-center gap-1 flex-wrap" id="fairnessScopeButtons">
+                    <button type="button" data-action="set-fairness-scope" data-scope="month"
+                        class="fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer">
+                        This Month
+                    </button>
+                    <button type="button" data-action="set-fairness-scope" data-scope="year"
+                        class="fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer">
+                        Full Year
+                    </button>
+                    <button type="button" data-action="set-fairness-scope" data-scope="all"
+                        class="fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer">
+                        All Months
+                    </button>
+                    <button type="button" data-action="set-fairness-scope" data-scope="range"
+                        class="fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition cursor-pointer">
+                        Custom Range
+                    </button>
+                </div>
+                <div id="fairnessYearPickerWrap" class="hidden flex items-center gap-1.5">
+                    <label for="fairnessYearSelect" class="text-[11px] font-bold text-slate-600">Year:</label>
+                    <select id="fairnessYearSelect" class="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-extrabold text-slate-900 cursor-pointer">
+                        <option value="2026">2026</option>
+                        <option value="2027">2027</option>
+                        <option value="2028">2028</option>
+                        <option value="2029">2029</option>
+                        <option value="2030">2030</option>
+                    </select>
+                </div>
+                <div id="fairnessRangePickerWrap" class="hidden flex items-center gap-1.5 flex-wrap">
+                    <label for="fairnessRangeFromSelect" class="text-[11px] font-bold text-slate-600">From:</label>
+                    <select id="fairnessRangeFromSelect" class="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-extrabold text-slate-900 cursor-pointer"></select>
+                    <label for="fairnessRangeToSelect" class="text-[11px] font-bold text-slate-600">To:</label>
+                    <select id="fairnessRangeToSelect" class="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-extrabold text-slate-900 cursor-pointer"></select>
+                </div>
+            </div>
+            <div id="fairnessKpiStrip" class="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0"></div>
+            <div class="flex-1 overflow-auto custom-scrollbar rounded-xl border border-slate-200">
+                <table class="w-full text-center border-collapse text-xs">
+                    <thead class="bg-slate-100 sticky top-0 z-10 border-b border-slate-200">
+                        <tr>
+                            <th data-action="sort-fairness" data-sort="name" class="px-3 py-2 text-left font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Employee ↕</th>
+                            <th data-action="sort-fairness" data-sort="work" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Work ↕</th>
+                            <th data-action="sort-fairness" data-sort="off" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Off ↕</th>
+                            <th data-action="sort-fairness" data-sort="A" class="px-2 py-2 font-extrabold text-amber-900 bg-amber-100/80 cursor-pointer hover:brightness-95 select-none">A ↕</th>
+                            <th data-action="sort-fairness" data-sort="B" class="px-2 py-2 font-extrabold text-sky-900 bg-sky-100/80 cursor-pointer hover:brightness-95 select-none">B ↕</th>
+                            <th data-action="sort-fairness" data-sort="C" class="px-2 py-2 font-extrabold text-slate-900 bg-slate-200/90 cursor-pointer hover:brightness-95 select-none">C ↕</th>
+                            <th data-action="sort-fairness" data-sort="other" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Other ↕</th>
+                            <th data-action="sort-fairness" data-sort="weekend" class="px-2 py-2 font-extrabold text-indigo-900 cursor-pointer hover:bg-slate-200/70 select-none">Wknd ↕</th>
+                            <th data-action="sort-fairness" data-sort="maxStreak" class="px-2 py-2 font-extrabold text-slate-700 cursor-pointer hover:bg-slate-200/70 select-none">Max Run ↕</th>
+                        </tr>
+                    </thead>
+                    <tbody id="fairnessTableBody" class="divide-y divide-slate-100"></tbody>
+                    <tfoot id="fairnessTableFoot" class="bg-slate-50 border-t-2 border-slate-200 font-extrabold text-slate-800"></tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Swap Shifts Modal -->
+    <div id="quickSwapModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-md w-full max-h-[88vh] overflow-y-auto p-5 shadow-2xl border border-slate-200 space-y-4 text-xs">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="text-base font-extrabold text-slate-900">⇄ Quick Swap Shifts</h3>
+                <button type="button" data-action="close-modal" data-modal="quickSwapModal" class="px-2 py-1 rounded-lg hover:bg-slate-100 text-slate-500 font-bold text-xs cursor-pointer">✕</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div>
+                    <label for="swapEmp1Select" class="block font-extrabold text-slate-700 mb-1">Employee 1</label>
+                    <select id="swapEmp1Select" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-bold text-slate-900 bg-white"></select>
+                </div>
+                <div>
+                    <label for="swapEmp2Select" class="block font-extrabold text-slate-700 mb-1">Employee 2</label>
+                    <select id="swapEmp2Select" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-bold text-slate-900 bg-white"></select>
+                </div>
+                <div>
+                    <label for="swapDayFromSelect" class="block font-extrabold text-slate-700 mb-1">From Day</label>
+                    <select id="swapDayFromSelect" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-bold text-slate-900 bg-white"></select>
+                </div>
+                <div>
+                    <label for="swapDayToSelect" class="block font-extrabold text-slate-700 mb-1">To Day</label>
+                    <select id="swapDayToSelect" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-bold text-slate-900 bg-white"></select>
+                </div>
+            </div>
+            <div class="space-y-1.5">
+                <div class="font-extrabold text-slate-700">Swap Preview</div>
+                <div id="quickSwapPreviewBox" class="max-h-44 overflow-y-auto custom-scrollbar space-y-1 p-2.5 rounded-xl bg-slate-50 border border-slate-200"></div>
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" data-action="close-modal" data-modal="quickSwapModal" class="px-4 py-2 rounded-xl font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">Cancel</button>
+                <button type="button" id="confirmQuickSwapBtn" data-action="confirm-quick-swap"
+                    class="px-5 py-2 rounded-xl font-extrabold bg-sky-600 hover:bg-sky-700 text-white shadow-xs transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
+                    ⇄ Confirm Swap
+                </button>
+            </div>
+        </div>
+    </div>
+
     <script>
         (function () {
             "use strict";
@@ -840,6 +1137,14 @@
             const CORE_COUNTER_CODES = ["A", "B", "C"];
             const ACTIVE_SHIFT_CODES = ["A", "B", "C", "D"];
             const WEEKEND_DAYS = [5, 6];
+            const MAX_CONSECUTIVE_WORK_DAYS = 5;
+            const HARD_MAX_STAFF_A = 5; // Shift A NEVER allows 6+ employees on the same shift!
+            const DEFAULT_AUTO_MAX_BC = 6; // Shifts B and C allow up to 6 employees on the same shift
+            const LEAVE_OFF_CODES_SET = new Set(["V", "S", "E", "CD"]);
+            function isWorkDayCode(code) {
+                const c = String(code || "").trim().toUpperCase();
+                return Boolean(c) && !LEAVE_OFF_CODES_SET.has(c);
+            }
 
             const DEFAULT_DIMENSIONS = { empColWidth: 210, dayColWidth: 34, dividerWidth: 24, rowHeight: 32 };
             const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -884,6 +1189,8 @@
                 approvedVersionsMap: {},
                 showPrevWeek: true,
                 arrangeStaffMode: false,
+                editMode: "safe",
+                selectedCell: null,
                 activeBrush: "A",
                 departmentTitle: "OCC / THC HQ",
                 dimensions: { ...DEFAULT_DIMENSIONS },
@@ -1194,23 +1501,259 @@
                 persistDimTimer = setTimeout(() => persistDraft("Updated layout dimensions"), 400);
             }
 
-            function publishDraftToOfficial() {
+            function normalizeVersionKey(ver) {
+                return String(ver || "").trim().toUpperCase();
+            }
+
+            function sanitizeFirebaseVersionKey(ver) {
+                return String(ver || "V1").trim().replace(/[.#$\/[\]]/g, "_") || "V1";
+            }
+
+            function getExistingVersionsForMonth(monthKey) {
+                const displayList = [];
+                const normSet = new Set();
+                const fbKeySet = new Set();
+                const addVer = (raw) => {
+                    const v = String(raw || "").trim();
+                    if (!v) return;
+                    const norm = normalizeVersionKey(v);
+                    const fbK = normalizeVersionKey(sanitizeFirebaseVersionKey(v));
+                    if (!normSet.has(norm)) displayList.push(v);
+                    normSet.add(norm);
+                    fbKeySet.add(fbK);
+                };
+                const mMap = (state.approvedVersionsMap && state.approvedVersionsMap[monthKey]) || {};
+                Object.values(mMap).forEach(item => { if (item && item.version) addVer(item.version); });
+                const pubRec = (publishedCache && publishedCache.months && publishedCache.months[monthKey]) || null;
+                if (pubRec && pubRec.version) addVer(pubRec.version);
+                return { displayList, normSet, fbKeySet };
+            }
+
+            function isVersionAlreadyUsed(verStr, existingInfo) {
+                const v = String(verStr || "").trim();
+                if (!v) return false;
+                return existingInfo.normSet.has(normalizeVersionKey(v)) ||
+                    existingInfo.fbKeySet.has(normalizeVersionKey(sanitizeFirebaseVersionKey(v)));
+            }
+
+            function suggestNextVersion(currentVer, existingInfo) {
+                const clean = String(currentVer || "V1").trim() || "V1";
+                const m = clean.match(/^([^0-9]*)(\d+)(.*)$/);
+                let prefix = "V", num = 1, suffix = "";
+                if (m) {
+                    prefix = m[1] || "V";
+                    num = Number(m[2]) || 1;
+                    suffix = m[3] || "";
+                } else {
+                    prefix = clean + " V";
+                    num = 1;
+                }
+                let candidate = prefix + (num + 1) + suffix;
+                let guard = 0;
+                while (isVersionAlreadyUsed(candidate, existingInfo) && guard < 200) {
+                    num++;
+                    candidate = prefix + (num + 1) + suffix;
+                    guard++;
+                }
+                return candidate;
+            }
+
+            function computeDraftPublishedDiff(monthKey) {
+                const pubRec = (publishedCache && publishedCache.months && publishedCache.months[monthKey]) || null;
+                const draftRec = (state.months && state.months[monthKey]) || null;
+                const changedCells = new Set();
+                const changesList = [];
+                const affectedEmpSet = new Set();
+                if (!pubRec || !draftRec) {
+                    return {
+                        hasPublished: Boolean(pubRec),
+                        publishedVersion: pubRec ? (pubRec.version || "V1") : null,
+                        changedCells,
+                        changesList,
+                        affectedEmployeesCount: 0
+                    };
+                }
+                const daysList = getDaysInMonthKey(monthKey);
+                const draftAssign = draftRec.assignments || {};
+                const pubAssign = pubRec.assignments || {};
+                state.employees.forEach(emp => {
+                    const eKey = String(emp.id);
+                    const dRow = draftAssign[eKey] || {};
+                    const pRow = pubAssign[eKey] || {};
+                    daysList.forEach(dObj => {
+                        const dKey = String(dObj.day);
+                        const dVal = String(dRow[dKey] || "").trim().toUpperCase();
+                        const pVal = String(pRow[dKey] || "").trim().toUpperCase();
+                        if (dVal !== pVal) {
+                            const ck = emp.id + "_" + dObj.day;
+                            changedCells.add(ck);
+                            affectedEmpSet.add(emp.id);
+                            changesList.push({
+                                empId: emp.id,
+                                empName: emp.name,
+                                day: dObj.day,
+                                from: pVal || "OFF",
+                                to: dVal || "OFF"
+                            });
+                        }
+                    });
+                });
+                return {
+                    hasPublished: true,
+                    publishedVersion: pubRec.version || "V1",
+                    changedCells,
+                    changesList,
+                    affectedEmployeesCount: affectedEmpSet.size
+                };
+            }
+
+            let publishModalSuggestedVer = "V2";
+
+            function updatePublishModalValidation() {
+                const inp = document.getElementById("publishVersionInput");
+                const statusBox = document.getElementById("publishVersionStatusBox");
+                const confirmBtn = document.getElementById("confirmPublishBtn");
+                if (!inp || !statusBox || !confirmBtn) return;
+
+                const existing = getExistingVersionsForMonth(state.currentMonthKey);
+                const val = inp.value.trim();
+
+                if (!val) {
+                    inp.className = "flex-1 px-3 py-2 rounded-xl border-2 border-rose-400 bg-rose-50/40 text-sm font-black text-slate-900 focus:outline-none focus:border-rose-500";
+                    statusBox.className = "p-3 rounded-xl border border-rose-300 bg-rose-50 text-rose-900 space-y-1";
+                    statusBox.innerHTML = `<div class="font-extrabold">⚠️ Version label cannot be empty.</div><div class="text-[11px] font-semibold">يرجى إدخال رقم نسخة صحيح قبل النشر (مثلاً ${escapeHtml(publishModalSuggestedVer)}).</div>`;
+                    confirmBtn.disabled = true;
+                    return;
+                }
+
+                if (isVersionAlreadyUsed(val, existing)) {
+                    inp.className = "flex-1 px-3 py-2 rounded-xl border-2 border-rose-500 bg-rose-50/40 text-sm font-black text-rose-900 focus:outline-none focus:border-rose-600";
+                    statusBox.className = "p-3 rounded-xl border-2 border-rose-300 bg-rose-50 text-rose-900 space-y-1";
+                    statusBox.innerHTML = `
+                        <div class="font-extrabold flex items-center gap-1.5"><span>🛑</span><span>Version "${escapeHtml(val)}" already exists — Overwrite Blocked!</span></div>
+                        <div class="text-[11px] font-bold text-rose-800 leading-relaxed" dir="rtl">تنبيه: النسخة (${escapeHtml(val)}) منشورة ومعتمدة مسبقاً! لمنع الكتابة فوق النسخة الحالية، يرجى تعديل رقم النسخة (مثلاً الضغط على "${escapeHtml(publishModalSuggestedVer)}") قبل النشر.</div>
+                    `;
+                    confirmBtn.disabled = true;
+                    return;
+                }
+
+                inp.className = "flex-1 px-3 py-2 rounded-xl border-2 border-emerald-400 bg-emerald-50/30 text-sm font-black text-slate-900 focus:outline-none focus:border-emerald-500";
+                statusBox.className = "p-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 space-y-0.5";
+                statusBox.innerHTML = `
+                    <div class="font-extrabold flex items-center gap-1.5"><span>✅</span><span>Version "${escapeHtml(val)}" is ready to publish!</span></div>
+                    <div class="text-[11px] font-semibold text-emerald-800" dir="rtl">سيتم حفظ واعتماد النسخة الجديدة (${escapeHtml(val)}) دون التأثير على النسخ السابقة.</div>
+                `;
+                confirmBtn.disabled = false;
+            }
+
+            function openPublishConfirmModal() {
                 if (!state.isAdmin || !publishedRef || !draftRef || !initialCloudLoaded) return;
-                if (!state.viewingDraft) { showToast("Switch to Draft mode first before publishing.", "warning"); return; }
+                if (!state.viewingDraft || state.viewingArchive) {
+                    showToast("Switch to Draft mode first before publishing.", "warning");
+                    return;
+                }
                 const monthRec = ensureMonthRecord(state.currentMonthKey);
-                // Keep the exact version name set manually by the supervisor in the table header (no auto-increment)
-                monthRec.version = String(monthRec.version || "V1").trim() || "V1";
+                const curVer = String(monthRec.version || "V1").trim() || "V1";
+                const existing = getExistingVersionsForMonth(state.currentMonthKey);
+                publishModalSuggestedVer = isVersionAlreadyUsed(curVer, existing) ? suggestNextVersion(curVer, existing) : curVer;
+
+                const monthLbl = document.getElementById("publishModalMonthLabel");
+                if (monthLbl) monthLbl.textContent = formatMonthBadge(state.currentMonthKey) + " • " + state.departmentTitle;
+
+                const existingHint = document.getElementById("publishExistingVersionsHint");
+                if (existingHint) {
+                    existingHint.textContent = existing.displayList.length > 0
+                        ? ("Existing: " + existing.displayList.join(", "))
+                        : "First publish for this month";
+                }
+
+                const verInp = document.getElementById("publishVersionInput");
+                if (verInp) verInp.value = curVer;
+
+                const sugBtn = document.getElementById("publishUseSuggestedVerBtn");
+                if (sugBtn) {
+                    const showSug = isVersionAlreadyUsed(curVer, existing);
+                    sugBtn.textContent = "✨ Use " + publishModalSuggestedVer;
+                    sugBtn.classList.toggle("hidden", !showSug);
+                }
+
+                // Active Alerts Reminder
+                const daysList = getDaysInMonthKey(state.currentMonthKey);
+                const { alerts } = analyzeRosterAlerts(monthRec, daysList);
+                const activeAlerts = alerts.filter(a => !a.overridden);
+                const alertBox = document.getElementById("publishAlertsReminderBox");
+                const alertTxt = document.getElementById("publishAlertsReminderText");
+                if (alertBox && alertTxt) {
+                    if (activeAlerts.length > 0) {
+                        alertTxt.textContent = `⚠️ Note: ${activeAlerts.length} active alert(s) detected in this month.`;
+                        alertBox.classList.remove("hidden");
+                    } else {
+                        alertBox.classList.add("hidden");
+                    }
+                }
+
+                // Draft vs Published Diff Summary
+                const diffInfo = computeDraftPublishedDiff(state.currentMonthKey);
+                const diffHeader = document.getElementById("publishDiffSummaryHeader");
+                const diffList = document.getElementById("publishDiffDetailsList");
+                if (diffHeader && diffList) {
+                    if (!diffInfo.hasPublished) {
+                        diffHeader.textContent = "📋 Summary: First Official Publish for " + formatMonthBadge(state.currentMonthKey);
+                        diffList.innerHTML = `<div class="text-slate-600 font-semibold py-1">No previous published version for this month yet. All current draft shifts will be published as the official schedule.</div>`;
+                    } else if (diffInfo.changesList.length === 0) {
+                        diffHeader.textContent = `📋 Summary vs Published (${diffInfo.publishedVersion}): 0 shift cell changes`;
+                        diffList.innerHTML = `<div class="text-slate-500 font-semibold py-1">No shift cell differences compared to currently published ${escapeHtml(diffInfo.publishedVersion)} (only header/settings/version updates if any).</div>`;
+                    } else {
+                        diffHeader.textContent = `📋 Changes vs Published (${diffInfo.publishedVersion}): ${diffInfo.changesList.length} cell(s) across ${diffInfo.affectedEmployeesCount} employee(s)`;
+                        const grouped = new Map();
+                        diffInfo.changesList.forEach(ch => {
+                            if (!grouped.has(ch.empName)) grouped.set(ch.empName, []);
+                            grouped.get(ch.empName).push(`D${ch.day} (${ch.from}→${ch.to})`);
+                        });
+                        let rowsHtml = "";
+                        grouped.forEach((items, empName) => {
+                            rowsHtml += `
+                                <div class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 flex flex-col gap-0.5">
+                                    <span class="font-extrabold text-slate-900">${escapeHtml(empName)} <span class="text-[10px] text-blue-700 font-bold">(${items.length})</span></span>
+                                    <span class="text-[11px] font-semibold text-slate-600 leading-snug">${escapeHtml(items.join(" · "))}</span>
+                                </div>
+                            `;
+                        });
+                        diffList.innerHTML = rowsHtml;
+                    }
+                }
+
+                updatePublishModalValidation();
+                openModal("publishConfirmModal");
+            }
+
+            function publishDraftToOfficial(explicitVersion) {
+                if (!state.isAdmin || !publishedRef || !draftRef || !initialCloudLoaded) return;
+                if (!state.viewingDraft || state.viewingArchive) { showToast("Switch to Draft mode first before publishing.", "warning"); return; }
+                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                const targetVersion = String(explicitVersion !== undefined ? explicitVersion : (monthRec.version || "V1")).trim();
+                if (!targetVersion) { showToast("Please enter a valid version label.", "error"); return; }
+
+                // Final safety guard: never silently overwrite an existing published/approved version
+                const existing = getExistingVersionsForMonth(state.currentMonthKey);
+                if (isVersionAlreadyUsed(targetVersion, existing)) {
+                    showToast(`Version "${targetVersion}" already exists! Please update the version number first.`, "error");
+                    openPublishConfirmModal();
+                    return;
+                }
+
+                monthRec.version = targetVersion;
                 const payload = buildExportPayload();
                 draftCache = JSON.parse(JSON.stringify(payload));
                 publishedCache = JSON.parse(JSON.stringify(payload));
                 createCloudBackupSnapshot("Published " + formatMonthBadge(state.currentMonthKey) + " (" + monthRec.version + ")");
                 if (approvedVersionsRef) {
-                    const verKey = String(monthRec.version || "V1").replace(/[.#$\/[\]]/g, "_");
+                    const verKey = sanitizeFirebaseVersionKey(monthRec.version);
                     const nowTs = Date.now();
                     const approvedSnap = {
                         monthKey: state.currentMonthKey,
                         monthLabel: formatMonthBadge(state.currentMonthKey),
-                        version: monthRec.version || "V1",
+                        version: monthRec.version,
                         approvedBy: currentUsername,
                         approvedAt: nowTs,
                         timeFormatted: new Date(nowTs).toLocaleString("en-GB"),
@@ -1221,6 +1764,7 @@
                     };
                     approvedVersionsRef.child(state.currentMonthKey).child(verKey).set(approvedSnap).catch(() => {});
                 }
+                closeModal("publishConfirmModal");
                 draftRef.set(payload);
                 publishedRef.set(payload).then(() => {
                     renderPreservingScroll();
@@ -1284,40 +1828,102 @@
                 const prevRec = getPreviousMonthSource(prevKey).record || { assignments: {} };
 
                 const alerts = [], flags = {};
-                const ensureFlag = (ck) => { if (!flags[ck]) flags[ck] = { fatigue: false, conflict: false, overridden: false }; return flags[ck]; };
+                const ensureFlag = (ck) => {
+                    if (!flags[ck]) flags[ck] = { fatigue: false, conflict: false, streak: false, overridden: false, reasons: [] };
+                    return flags[ck];
+                };
 
+                // 1. Fatigue C -> A (<= 2 rest days) & 2. Max Consecutive Work Days (> 5, cross-month aware)
                 state.employees.forEach(emp => {
-                    const empAssign = monthRec.assignments[String(emp.id)] || {};
+                    const empAssign = (monthRec.assignments && monthRec.assignments[String(emp.id)]) || {};
                     const prevAssign = (prevRec.assignments && prevRec.assignments[String(emp.id)]) || {};
+
+                    // Trailing consecutive work streak from previous month
+                    let streak = 0;
+                    for (let back = 0; back < 10; back++) {
+                        const pDay = prevDaysCount - back;
+                        if (pDay < 1) break;
+                        const pCode = prevAssign[String(pDay)] || "";
+                        if (isWorkDayCode(pCode)) streak++;
+                        else break;
+                    }
+
                     daysList.forEach(dObj => {
                         const d = dObj.day;
-                        if (empAssign[String(d)] !== "A") return;
-                        let restDays = 0, foundC = false;
-                        for (let back = 1; back <= 3; back++) {
-                            const checkD = d - back;
-                            const code = checkD >= 1 ? (empAssign[String(checkD)] || "") : (prevAssign[String(prevDaysCount + checkD)] || "");
-                            if (code === "C") { foundC = true; break; }
-                            if (!code) restDays++; else break;
+                        const codeToday = String(empAssign[String(d)] || "").trim().toUpperCase();
+
+                        // Consecutive work days check
+                        if (isWorkDayCode(codeToday)) {
+                            streak++;
+                            if (streak > MAX_CONSECUTIVE_WORK_DAYS) {
+                                const ck = emp.id + "_" + d, fl = ensureFlag(ck);
+                                fl.streak = true;
+                                fl.overridden = Boolean(monthRec.overrides && monthRec.overrides[ck]);
+                                const reason = `Day ${d}: ${streak} consecutive work days (max ${MAX_CONSECUTIVE_WORK_DAYS})`;
+                                fl.reasons.push(reason);
+                                alerts.push({ type: "streak", ck1: ck, ck2: null, text: `${emp.name} — ${reason}`, overridden: fl.overridden });
+                            }
+                        } else {
+                            streak = 0;
                         }
-                        if (foundC && restDays <= 2) {
-                            const ck = emp.id + "_" + d, fl = ensureFlag(ck);
-                            fl.fatigue = true; fl.overridden = Boolean(monthRec.overrides[ck]);
-                            alerts.push({ ck1: ck, ck2: null, text: emp.name + " — Day " + d + ": C → A after " + restDays + " rest day(s)", overridden: fl.overridden });
+
+                        // C -> A fatigue check
+                        if (codeToday === "A") {
+                            let restDays = 0, foundC = false;
+                            for (let back = 1; back <= 3; back++) {
+                                const checkD = d - back;
+                                const code = checkD >= 1 ? (empAssign[String(checkD)] || "") : (prevAssign[String(prevDaysCount + checkD)] || "");
+                                if (code === "C") { foundC = true; break; }
+                                if (!code) restDays++; else break;
+                            }
+                            if (foundC && restDays <= 2) {
+                                const ck = emp.id + "_" + d, fl = ensureFlag(ck);
+                                fl.fatigue = true;
+                                fl.overridden = Boolean(monthRec.overrides && monthRec.overrides[ck]);
+                                const reason = `Day ${d}: C → A after ${restDays} rest day(s)`;
+                                fl.reasons.push(reason);
+                                alerts.push({ type: "fatigue", ck1: ck, ck2: null, text: `${emp.name} — ${reason}`, overridden: fl.overridden });
+                            }
                         }
                     });
                 });
 
+                // 3. Non-coincidence (separation) rules
                 (state.separationRules || []).forEach(rule => {
-                    const a1 = monthRec.assignments[String(rule.emp1)] || {}, a2 = monthRec.assignments[String(rule.emp2)] || {};
+                    const a1 = (monthRec.assignments && monthRec.assignments[String(rule.emp1)]) || {};
+                    const a2 = (monthRec.assignments && monthRec.assignments[String(rule.emp2)]) || {};
                     const e1 = state.employees.find(e => String(e.id) === String(rule.emp1)), e2 = state.employees.find(e => String(e.id) === String(rule.emp2));
                     if (!e1 || !e2) return;
                     daysList.forEach(dObj => {
                         const d = dObj.day, c1 = a1[String(d)], c2 = a2[String(d)];
                         if (c1 && c2 && c1 === c2) {
-                            const ck1 = e1.id + "_" + d, ck2 = e2.id + "_" + d, ov = Boolean(monthRec.overrides[ck1] || monthRec.overrides[ck2]);
-                            ensureFlag(ck1).conflict = true; ensureFlag(ck1).overridden = ov;
-                            ensureFlag(ck2).conflict = true; ensureFlag(ck2).overridden = ov;
-                            alerts.push({ ck1: ck1, ck2: ck2, text: "Day " + d + " (Shift " + c1 + "): " + e1.name + " & " + e2.name + " scheduled together", overridden: ov });
+                            const ck1 = e1.id + "_" + d, ck2 = e2.id + "_" + d, ov = Boolean(monthRec.overrides && (monthRec.overrides[ck1] || monthRec.overrides[ck2]));
+                            const f1 = ensureFlag(ck1), f2 = ensureFlag(ck2);
+                            f1.conflict = true; f1.overridden = ov; f1.reasons.push(`Conflict with ${e2.name} on Shift ${c1}`);
+                            f2.conflict = true; f2.overridden = ov; f2.reasons.push(`Conflict with ${e1.name} on Shift ${c1}`);
+                            alerts.push({ type: "conflict", ck1: ck1, ck2: ck2, text: "Day " + d + " (Shift " + c1 + "): " + e1.name + " & " + e2.name + " scheduled together", overridden: ov });
+                        }
+                    });
+                });
+
+                // 4. Daily Shift Staff Cap Checks (A <= 5, B <= 6, C <= 6)
+                const { codePerDay } = computeDailyCounters(daysList, monthRec);
+                const capLimits = { A: HARD_MAX_STAFF_A, B: DEFAULT_AUTO_MAX_BC, C: DEFAULT_AUTO_MAX_BC };
+                daysList.forEach(dObj => {
+                    const d = dObj.day;
+                    CORE_COUNTER_CODES.forEach(sh => {
+                        const cnt = (codePerDay[sh] && typeof codePerDay[sh][d] === "number") ? codePerDay[sh][d] : 0;
+                        const maxCap = capLimits[sh];
+                        if (cnt > maxCap) {
+                            const ck = "cap_" + sh + "_" + d;
+                            const ov = Boolean(monthRec.overrides && monthRec.overrides[ck]);
+                            alerts.push({
+                                type: "cap",
+                                ck1: ck,
+                                ck2: null,
+                                text: `Day ${d} (${dObj.abbr}): Shift ${sh} has ${cnt} staff (max ${maxCap})`,
+                                overridden: ov
+                            });
                         }
                     });
                 });
@@ -1345,15 +1951,16 @@
                 pendingAuditChanges.push(`${empName}: Day ${dayNum} (${fromTxt} → ${toTxt})`);
             }
 
-            function applyPaintToCell(empId, dayNum, forcedOp) {
+            function applyPaintToCell(empId, dayNum, forcedOp, explicitCode) {
                 if (!canEditCurrentView() || !initialCloudLoaded) return false;
                 const monthRec = ensureMonthRecord(state.currentMonthKey);
                 if (monthRec.locked) { showToast("This month is locked. Unlock it first to edit.", "error"); return false; }
                 const empKey = String(empId), dKey = String(dayNum), cellKey = empKey + "_" + dKey;
                 if (!monthRec.assignments[empKey]) monthRec.assignments[empKey] = {};
                 const currentVal = monthRec.assignments[empKey][dKey] || null;
+                const targetBrush = explicitCode !== undefined ? explicitCode : state.activeBrush;
 
-                if (state.activeBrush === "CLEAR" || forcedOp === "clear") {
+                if (targetBrush === "CLEAR" || forcedOp === "clear") {
                     if (!currentVal) return false;
                     delete monthRec.assignments[empKey][dKey];
                     delete monthRec.syncedLeaves[cellKey];
@@ -1362,7 +1969,7 @@
                     return true;
                 }
 
-                const op = forcedOp || (currentVal === state.activeBrush ? "clear" : "apply");
+                const op = forcedOp || (currentVal === targetBrush ? "clear" : "apply");
                 if (op === "clear") {
                     if (!currentVal) return false;
                     delete monthRec.assignments[empKey][dKey];
@@ -1372,10 +1979,10 @@
                     return true;
                 }
 
-                if (currentVal === state.activeBrush) return false;
-                monthRec.assignments[empKey][dKey] = state.activeBrush;
+                if (currentVal === targetBrush) return false;
+                monthRec.assignments[empKey][dKey] = targetBrush;
                 delete monthRec.syncedLeaves[cellKey];
-                recordCellAuditChange(empId, dayNum, currentVal, state.activeBrush);
+                recordCellAuditChange(empId, dayNum, currentVal, targetBrush);
                 return true;
             }
 
@@ -1499,23 +2106,57 @@
                 const adminToolbar = document.getElementById("adminPaintToolbar");
                 const lockMonthBtn = document.getElementById("lockMonthBtn");
                 const togglePrevBtn = document.getElementById("togglePrevWeekBtn");
+                const arrangeBanner = document.getElementById("arrangeModeInlineBanner");
 
                 if (state.isAdmin) {
                     adminHeader.classList.remove("hidden");
                     adminToolbar.classList.toggle("hidden", !state.viewingDraft || Boolean(state.viewingArchive));
-                    if (lockMonthBtn) lockMonthBtn.textContent = monthRec.locked ? "Unlock Month" : "Lock Month";
+                    if (lockMonthBtn) lockMonthBtn.textContent = monthRec.locked ? "🔓 Unlock Month" : "🔒 Lock Month";
+                    if (arrangeBanner) arrangeBanner.classList.toggle("hidden", !(state.arrangeStaffMode && canEditCurrentView()));
                     if (togglePrevBtn) {
                         const prevData = getPrevMonthLast7Days(state.currentMonthKey);
                         const active = state.showPrevWeek && Boolean(prevData);
                         togglePrevBtn.disabled = !prevData;
                         togglePrevBtn.textContent = active ? "👁 Hide Prev 7d" : "👁 Show Prev 7d";
                         togglePrevBtn.className = active
-                            ? "px-3 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition cursor-pointer"
-                            : "px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
+                            ? "col-span-2 px-3 py-2.5 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition cursor-pointer text-center"
+                            : "col-span-2 px-3 py-2.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 transition cursor-pointer text-center disabled:opacity-40 disabled:cursor-not-allowed";
+                    }
+
+                    // Live active alerts badge on top bar & inside Tools drawer
+                    const daysListForAlerts = getDaysInMonthKey(state.currentMonthKey);
+                    const { alerts } = analyzeRosterAlerts(monthRec, daysListForAlerts);
+                    const activeAlertCount = alerts.filter(a => !a.overridden).length;
+                    const topBtn = document.getElementById("topAlertsBtn");
+                    const topBadge = document.getElementById("topAlertsCountBadge");
+                    const drawerBadge = document.getElementById("drawerAlertsCountBadge");
+                    [topBadge, drawerBadge].forEach(b => {
+                        if (!b) return;
+                        b.textContent = String(activeAlertCount);
+                        b.classList.toggle("hidden", activeAlertCount === 0);
+                    });
+                    if (topBtn) {
+                        topBtn.className = activeAlertCount > 0
+                            ? "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 transition cursor-pointer"
+                            : "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition cursor-pointer";
+                    }
+
+                    // Live unpublished draft diff count badge on Publish & Approve button
+                    const diffBadge = document.getElementById("publishDiffCountBadge");
+                    if (diffBadge) {
+                        if (state.viewingDraft && !state.viewingArchive) {
+                            const diffInfo = computeDraftPublishedDiff(state.currentMonthKey);
+                            const diffCount = diffInfo.changesList.length;
+                            diffBadge.textContent = String(diffCount);
+                            diffBadge.classList.toggle("hidden", !diffInfo.hasPublished || diffCount === 0);
+                        } else {
+                            diffBadge.classList.add("hidden");
+                        }
                     }
                 } else {
                     adminHeader.classList.add("hidden");
                     adminToolbar.classList.add("hidden");
+                    if (typeof closeToolsDrawer === "function") closeToolsDrawer();
                 }
             }
 
@@ -1535,25 +2176,25 @@
                 }
                 bar.classList.remove("hidden");
                 const activeVer = state.viewingArchive ? state.viewingArchive.version : null;
-                let html = `<span class="text-[11px] font-extrabold text-slate-600 mr-1">📚 Approved (${escapeHtml(formatMonthBadge(state.currentMonthKey))}):</span>`;
+                let html = `<span class="text-[11px] font-extrabold text-slate-500 mr-1">📚 Approved (${escapeHtml(formatMonthBadge(state.currentMonthKey))}):</span>`;
                 list.forEach(item => {
                     const isViewing = activeVer === item.version;
                     const btnCls = isViewing
                         ? "bg-indigo-700 text-white border-indigo-800 shadow-xs"
-                        : "bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200";
+                        : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200";
                     const delCls = isViewing
                         ? "bg-indigo-800 hover:bg-rose-600 text-indigo-100 hover:text-white border-indigo-800"
-                        : "bg-indigo-50 hover:bg-rose-600 text-indigo-500 hover:text-white border-indigo-200";
+                        : "bg-slate-50 hover:bg-rose-600 text-slate-400 hover:text-white border-slate-200";
                     html += `
                         <span class="inline-flex items-center rounded-lg overflow-hidden shadow-2xs">
                             <button type="button" data-action="view-approved-version" data-version="${escapeHtml(item.version)}"
                                 title="Approved by ${escapeHtml(item.approvedBy || "-")} on ${escapeHtml(item.timeFormatted || "-")}"
-                                class="px-2.5 py-1 border text-[11px] font-extrabold transition cursor-pointer ${btnCls}">
+                                class="px-2.5 py-0.5 border text-[11px] font-extrabold transition cursor-pointer ${btnCls}">
                                 ${escapeHtml(item.version)}
                             </button>
                             <button type="button" data-action="delete-approved-version" data-version="${escapeHtml(item.version)}"
                                 title="Delete ${escapeHtml(item.version)} from Approved Archive"
-                                class="px-1.5 py-1 border-y border-r text-[11px] font-black transition cursor-pointer ${delCls}">
+                                class="px-1.5 py-0.5 border-y border-r text-[11px] font-black transition cursor-pointer ${delCls}">
                                 ×
                             </button>
                         </span>
@@ -1562,11 +2203,11 @@
                 if (state.viewingArchive) {
                     html += `
                         <button type="button" data-action="restore-approved-to-draft" data-version="${escapeHtml(state.viewingArchive.version)}"
-                            class="ml-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold transition cursor-pointer">
+                            class="ml-1 px-2.5 py-0.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold transition cursor-pointer">
                             ↺ Restore ${escapeHtml(state.viewingArchive.version)} to Draft
                         </button>
                         <button type="button" data-action="exit-approved-archive"
-                            class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-[11px] font-extrabold transition cursor-pointer">
+                            class="px-2.5 py-0.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-[11px] font-extrabold transition cursor-pointer">
                             ✕ Exit Archive
                         </button>
                     `;
@@ -1578,30 +2219,84 @@
                 const container = document.getElementById("adminBrushPalette");
                 if (!container) return;
 
-                let html = state.codes.map(c => {
-                    const isSelected = state.activeBrush === c.code;
-                    const textColor = resolveCodeTextColor(c);
-                    const patternCls = getPatternClass(c.pattern);
-                    const crispCls = (patternCls === "pattern-stripes" && textColor.toLowerCase() === "#000000") ? "crisp-striped-text" : "";
-                    const ringCls = isSelected ? "ring-2 ring-offset-1 ring-slate-900 scale-105 shadow-sm" : "opacity-90 hover:opacity-100";
-                    return `
-                        <button type="button" data-action="select-brush" data-code="${escapeHtml(c.code)}"
-                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-800 text-xs font-extrabold transition cursor-pointer ${ringCls}"
-                            style="background-color: ${escapeHtml(c.color)}; color: ${escapeHtml(textColor)};">
-                            <span class="px-1.5 py-0.2 rounded bg-black/10 shift-letter ${patternCls} ${crispCls}">${escapeHtml(c.code)}</span>
-                            <span class="text-[11px] font-bold">${escapeHtml(c.label)}</span>
+                const isSafe = state.editMode !== "paint";
+                const canEdit = canEditCurrentView();
+
+                // Sleek Segmented Control: [ ✋ Safe Mode | 🎨 Paint Mode ]
+                let html = `
+                    <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200">
+                        <button type="button" data-action="set-safe-mode"
+                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-extrabold transition cursor-pointer ${isSafe ? "bg-emerald-600 text-white shadow-2xs" : "text-slate-600 hover:text-slate-900"}">
+                            <span>✋</span><span>Safe Mode</span>
+                        </button>
+                        <button type="button" data-action="set-paint-mode"
+                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-extrabold transition cursor-pointer ${!isSafe ? "bg-indigo-600 text-white shadow-2xs" : "text-slate-600 hover:text-slate-900"}">
+                            <span>🎨</span><span>Paint Mode</span>
+                        </button>
+                    </div>
+                `;
+
+                // Show compact original-color shift brush squares ONLY when Paint Mode is active!
+                if (!isSafe) {
+                    html += `<span class="h-5 w-px bg-slate-200 mx-0.5 hidden sm:inline-block"></span>`;
+                    html += state.codes.map(c => {
+                        const isSelected = state.activeBrush === c.code;
+                        const textColor = resolveCodeTextColor(c);
+                        const patternCls = getPatternClass(c.pattern);
+                        const crispCls = (patternCls === "pattern-stripes" && textColor.toLowerCase() === "#000000") ? "crisp-striped-text" : "";
+                        const ringCls = isSelected
+                            ? "ring-2 ring-offset-1 ring-indigo-600 scale-110 shadow-sm z-10"
+                            : "opacity-90 hover:opacity-100 hover:scale-105";
+                        return `
+                            <button type="button" data-action="select-brush" data-code="${escapeHtml(c.code)}"
+                                title="${escapeHtml(c.code)} — ${escapeHtml(c.label)}"
+                                class="inline-flex items-center justify-center min-w-[34px] h-[30px] px-1.5 rounded-lg border border-slate-800/80 shift-letter ${patternCls} ${crispCls} transition cursor-pointer ${ringCls}"
+                                style="background-color: ${escapeHtml(c.color)}; color: ${escapeHtml(textColor)};">
+                                ${escapeHtml(c.code)}
+                            </button>
+                        `;
+                    }).join("");
+
+                    const clearSelected = state.activeBrush === "CLEAR";
+                    html += `
+                        <button type="button" data-action="select-brush" data-code="CLEAR" title="Eraser — Clear cell"
+                            class="inline-flex items-center justify-center h-[30px] px-2.5 rounded-lg border text-xs font-extrabold transition cursor-pointer ${clearSelected ? "bg-slate-900 text-white border-slate-900 ring-2 ring-offset-1 ring-indigo-600 shadow-sm" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"}">
+                            🧹
                         </button>
                     `;
-                }).join("");
-
-                const clearSelected = state.activeBrush === "CLEAR";
-                html += `
-                    <button type="button" data-action="select-brush" data-code="CLEAR"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold transition cursor-pointer ${clearSelected ? "bg-slate-900 text-white border-slate-900 ring-2 ring-offset-1 ring-slate-900" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"}">
-                        <span>Eraser</span>
-                    </button>
-                `;
+                }
                 container.innerHTML = html;
+
+                // Update dynamic mode banner & visual table card indicator
+                const tipEl = document.getElementById("editModeTipBanner");
+                const headerCard = document.getElementById("adminHeaderControls");
+                const outerCard = document.getElementById("rosterOuterCard");
+                const paintLive = canEdit && !isSafe;
+
+                if (tipEl) {
+                    if (paintLive) {
+                        const activeDef = state.activeBrush === "CLEAR" ? null : getCodeDef(state.activeBrush);
+                        const brushText = state.activeBrush === "CLEAR"
+                            ? "Eraser (Clear)"
+                            : `${activeDef.code} (${activeDef.label})`;
+                        tipEl.className = "text-[11px] font-bold text-indigo-950 bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200";
+                        tipEl.innerHTML = `✏️ <strong>${escapeHtml(brushText)}</strong> · Drag to paint · <strong>Esc</strong> to lock`;
+                    } else {
+                        tipEl.className = "text-[11px] font-semibold text-emerald-800 bg-emerald-50/80 px-2.5 py-1 rounded-lg border border-emerald-200/80";
+                        tipEl.innerHTML = `✋ <strong>Safe Mode:</strong> Scroll freely · Tap cell to edit (or use keyboard)`;
+                    }
+                }
+                if (headerCard) {
+                    headerCard.classList.toggle("border-indigo-300", paintLive);
+                    headerCard.classList.toggle("border-slate-200/90", !paintLive);
+                }
+                if (outerCard) {
+                    outerCard.classList.toggle("paint-mode-active-card", paintLive);
+                }
+                if (!canEdit || state.arrangeStaffMode) {
+                    const pickerEl = document.getElementById("quickCellPicker");
+                    if (pickerEl) pickerEl.classList.add("hidden");
+                }
             }
 
             function renderUnifiedRosterTable(monthRec) {
@@ -1627,6 +2322,25 @@
                 const daysList = getDaysInMonthKey(state.currentMonthKey);
                 const { totalPerDay, codePerDay } = computeDailyCounters(daysList, monthRec);
                 const { flags } = analyzeRosterAlerts(monthRec, daysList);
+                const showDraftDiff = Boolean(state.isAdmin && state.viewingDraft && !state.viewingArchive);
+                const diffInfo = showDraftDiff ? computeDraftPublishedDiff(state.currentMonthKey) : null;
+                const diffMapByCk = new Map();
+                if (diffInfo && diffInfo.hasPublished) {
+                    diffInfo.changesList.forEach(ch => diffMapByCk.set(ch.empId + "_" + ch.day, ch));
+                }
+
+                // Today column detection (current real calendar day)
+                const nowLocal = new Date();
+                const realTodayKey = nowLocal.getFullYear() + "-" + String(nowLocal.getMonth() + 1).padStart(2, "0");
+                const todayDayNum = (state.currentMonthKey === realTodayKey) ? nowLocal.getDate() : -1;
+
+                const agSettings = state.autoGenSettings || {};
+                const minStaffMap = {
+                    A: Math.max(0, Number(agSettings.minA) || 0),
+                    B: Math.max(0, Number(agSettings.minB) || 0),
+                    C: Math.max(0, Number(agSettings.minC) || 0)
+                };
+                const capStaffMap = { A: HARD_MAX_STAFF_A, B: DEFAULT_AUTO_MAX_BC, C: DEFAULT_AUTO_MAX_BC };
 
                 const query = state.searchQuery.trim().toLowerCase();
                 let visibleEmployees = state.filterEmpId === "all" ? state.employees : state.employees.filter(e => String(e.id) === String(state.filterEmpId));
@@ -1673,7 +2387,10 @@
                 }
 
                 daysList.forEach(dObj => {
-                    html += `<th style="width: ${dayColW}px; min-width: ${dayColW}px; height: 28px; background-color: #74b3ce; border-bottom: ${BOLD_BORDER};" class="py-1.5 text-xs sm:text-[13px] font-black text-slate-950">${dObj.day}</th>`;
+                    const isToday = dObj.day === todayDayNum;
+                    const todayCls = isToday ? "today-col-header" : "";
+                    const todayTitle = isToday ? ` title="Today (${dObj.day} ${formatMonthBadge(state.currentMonthKey)})"` : "";
+                    html += `<th data-col-day="${dObj.day}"${todayTitle} style="width: ${dayColW}px; min-width: ${dayColW}px; height: 28px; background-color: #74b3ce; border-bottom: ${BOLD_BORDER};" class="py-1.5 text-xs sm:text-[13px] font-black text-slate-950 ${todayCls}">${dObj.day}</th>`;
                 });
                 html += `<th rowspan="2" colspan="3" style="width: ${divW + legendCodeW + legendLabelW}px; background-color: #74b3ce; border-left: ${BOLD_BORDER}; border-bottom: ${BOLD_BORDER};"></th></tr>`;
 
@@ -1701,7 +2418,9 @@
 
                 daysList.forEach(dObj => {
                     const bg = dObj.isWeekend ? "#dce6f2" : "#ffffff";
-                    html += `<th style="width: ${dayColW}px; min-width: ${dayColW}px; height: 26px; background-color: ${bg}; border-bottom: ${BOLD_BORDER};" class="py-1.5 text-[11px] sm:text-xs font-extrabold text-slate-900">${dObj.abbr}</th>`;
+                    const isToday = dObj.day === todayDayNum;
+                    const todayCls = isToday ? "today-col-cell" : "";
+                    html += `<th data-col-day="${dObj.day}" style="width: ${dayColW}px; min-width: ${dayColW}px; height: 26px; background-color: ${bg}; border-bottom: ${BOLD_BORDER};" class="py-1.5 text-[11px] sm:text-xs font-extrabold text-slate-900 ${todayCls}">${dObj.abbr}</th>`;
                 });
                 html += `</tr></thead>`;
 
@@ -1763,8 +2482,8 @@
 
                     html += `<tr class="emp-roster-row" data-emp-row-id="${emp.id}" ${dragAttrs}>`;
                     html += `
-                        <td ${empEditAttr} style="${empStickyStyle} height: ${rowH}px; background-color: #ffffff; border-right: ${BOLD_BORDER};"
-                            class="sticky-emp-col px-1.5 sm:px-2.5 text-left text-[11px] sm:text-xs font-extrabold text-slate-900 ${empHover}" title="${escapeHtml(emp.name)}">
+                        <td ${empEditAttr} data-emp-name-cell="${emp.id}" style="${empStickyStyle} height: ${rowH}px; background-color: #ffffff; border-right: ${BOLD_BORDER};"
+                            class="sticky-emp-col px-1.5 sm:px-2.5 text-left text-[11px] sm:text-xs font-extrabold text-slate-900 transition-colors ${empHover}" title="${escapeHtml(emp.name)}">
                             <div class="flex items-center justify-between gap-1 w-full">
                                 ${dragHandle}
                                 <span class="emp-name-text">${escapeHtml(emp.name)}</span>
@@ -1794,26 +2513,50 @@
                         const ck = emp.id + "_" + dObj.day;
                         const isSynced = Boolean(monthRec.syncedLeaves[ck] && codeStr === "V");
                         const fl = flags[ck];
-                        const hasActiveAlert = Boolean(fl && (fl.fatigue || fl.conflict) && !fl.overridden);
+                        const hasAnyFlag = Boolean(fl && (fl.fatigue || fl.conflict || fl.streak));
+                        const hasActiveAlert = Boolean(hasAnyFlag && !fl.overridden);
+                        const diffItem = diffMapByCk.get(ck) || null;
+                        const isDraftDiff = Boolean(diffItem);
+                        const isTodayCol = dObj.day === todayDayNum;
                         const cursorCls = (editable && !monthRec.locked && !state.arrangeStaffMode) ? "cursor-pointer hover:brightness-95" : "cursor-default";
 
                         let badgeHtml = "";
                         if (isSynced) badgeHtml += `<span class="absolute bottom-0.5 right-0.5 text-[7px] sm:text-[8px] font-black text-blue-700 leading-none pointer-events-none">⇄</span>`;
-                        if (fl && (fl.fatigue || fl.conflict)) {
+                        if (hasAnyFlag) {
                             badgeHtml += fl.overridden
                                 ? `<span class="absolute top-0.5 left-0.5 text-[7px] sm:text-[8px] font-black text-emerald-700 leading-none pointer-events-none">✔</span>`
                                 : `<span class="absolute top-0.5 left-0.5 text-[8px] sm:text-[9px] font-black text-rose-600 leading-none pointer-events-none">▲</span>`;
                         }
-                        const extraCellClasses = [isSynced ? "synced-leave-cell" : "", hasActiveAlert ? "alert-ring-cell" : ""].join(" ");
+                        const isSelectedCell = Boolean(
+                            editable && !monthRec.locked && !state.arrangeStaffMode &&
+                            state.editMode !== "paint" && state.selectedCell &&
+                            state.selectedCell.empId === emp.id && state.selectedCell.dayNum === dObj.day
+                        );
+                        const extraCellClasses = [
+                            isSynced ? "synced-leave-cell" : "",
+                            hasActiveAlert ? "alert-ring-cell" : "",
+                            isDraftDiff ? "draft-diff-cell" : "",
+                            isTodayCol ? "today-col-cell" : "",
+                            isSelectedCell ? "selected-edit-cell" : ""
+                        ].filter(Boolean).join(" ");
+
+                        const tipParts = [];
+                        if (hasAnyFlag && fl.reasons && fl.reasons.length > 0) {
+                            tipParts.push((fl.overridden ? "[Overridden] " : "⚠️ ") + fl.reasons.join(" | "));
+                        }
+                        if (diffItem) {
+                            tipParts.push(`Draft change vs ${diffInfo.publishedVersion}: ${diffItem.from} → ${diffItem.to}`);
+                        }
+                        const titleAttr = tipParts.length > 0 ? ` title="${escapeHtml(tipParts.join(" • "))}"` : "";
 
                         if (!codeStr) {
-                            html += `<td data-cell="1" data-emp="${emp.id}" data-day="${dObj.day}" style="width: ${dayColW}px; min-width: ${dayColW}px; height: ${rowH}px; background-color: #ffffff;" class="relative p-0 transition ${cursorCls} ${extraCellClasses}">${badgeHtml}</td>`;
+                            html += `<td data-cell="1" data-emp="${emp.id}" data-day="${dObj.day}"${titleAttr} style="width: ${dayColW}px; min-width: ${dayColW}px; height: ${rowH}px; background-color: #ffffff;" class="relative p-0 transition ${cursorCls} ${extraCellClasses}">${badgeHtml}</td>`;
                         } else {
                             const def = getCodeDef(codeStr);
                             const txtColor = resolveCodeTextColor(def);
                             const patCls = getPatternClass(def.pattern);
                             const crispCls = (patCls === "pattern-stripes" && txtColor.toLowerCase() === "#000000") ? "crisp-striped-text" : "";
-                            html += `<td data-cell="1" data-emp="${emp.id}" data-day="${dObj.day}" style="width: ${dayColW}px; min-width: ${dayColW}px; height: ${rowH}px; background-color: ${escapeHtml(def.color)}; color: ${escapeHtml(txtColor)};" class="relative p-0 shift-letter ${patCls} ${crispCls} transition ${cursorCls} ${extraCellClasses}">${escapeHtml(def.code)}${badgeHtml}</td>`;
+                            html += `<td data-cell="1" data-emp="${emp.id}" data-day="${dObj.day}"${titleAttr} style="width: ${dayColW}px; min-width: ${dayColW}px; height: ${rowH}px; background-color: ${escapeHtml(def.color)}; color: ${escapeHtml(txtColor)};" class="relative p-0 shift-letter ${patCls} ${crispCls} transition ${cursorCls} ${extraCellClasses}">${escapeHtml(def.code)}${badgeHtml}</td>`;
                         }
                     });
 
@@ -1829,7 +2572,8 @@
                 }
                 daysList.forEach(dObj => {
                     const count = totalPerDay[dObj.day] || 0;
-                    html += `<td style="width: ${dayColW}px; min-width: ${dayColW}px; height: ${rowH}px; background-color: #fecdd3; color: #991b1b; border-top: ${BOLD_BORDER}; border-bottom: ${BOLD_BORDER}; vertical-align: middle;" class="text-[11px] sm:text-xs font-black">${count}</td>`;
+                    const todayCls = dObj.day === todayDayNum ? "today-col-cell" : "";
+                    html += `<td style="width: ${dayColW}px; min-width: ${dayColW}px; height: ${rowH}px; background-color: #fecdd3; color: #991b1b; border-top: ${BOLD_BORDER}; border-bottom: ${BOLD_BORDER}; vertical-align: middle;" class="text-[11px] sm:text-xs font-black ${todayCls}">${count}</td>`;
                 });
                 html += renderRightSideCells(globalRowIndex);
                 html += `</tr>`;
@@ -1869,10 +2613,31 @@
                             if (cMap && typeof cMap[dObj.day] === "number") val += cMap[dObj.day];
                         });
                         const isZeroCoreAlert = isCore && val === 0;
-                        const cellBg = isZeroCoreAlert ? "#dc2626" : "#ffffff";
-                        const cellText = isZeroCoreAlert ? "#ffffff" : "#000000";
-                        const cellFont = isZeroCoreAlert ? "text-xs sm:text-sm font-black" : "text-[11px] sm:text-xs font-extrabold";
-                        html += `<td style="width: ${dayColW}px; min-width: ${dayColW}px; height: ${rowH}px; background-color: ${cellBg}; color: ${cellText}; vertical-align: middle;" class="${cellFont}">${val}</td>`;
+                        const maxCap = isCore ? capStaffMap[codeStr] : null;
+                        const minReq = isCore ? minStaffMap[codeStr] : 0;
+                        const isOverCap = Boolean(isCore && maxCap && val > maxCap);
+                        const isUnderMin = Boolean(isCore && val > 0 && minReq > 0 && val < minReq && (totalPerDay[dObj.day] || 0) > 0);
+
+                        let cellBg = "#ffffff", cellText = "#000000", statusCls = "", statusTip = "";
+                        let cellFont = "text-[11px] sm:text-xs font-extrabold";
+                        if (isZeroCoreAlert) {
+                            cellBg = "#dc2626"; cellText = "#ffffff";
+                            statusCls = "counter-zero-alert";
+                            cellFont = "text-xs sm:text-sm font-black";
+                            statusTip = `Day ${dObj.day}: 0 staff on Shift ${codeStr}!`;
+                        } else if (isOverCap) {
+                            cellBg = "#fecaca"; cellText = "#991b1b";
+                            statusCls = "counter-over-cap";
+                            cellFont = "text-xs sm:text-sm font-black";
+                            statusTip = `Day ${dObj.day}: Over cap — Shift ${codeStr} has ${val} staff (max ${maxCap})`;
+                        } else if (isUnderMin) {
+                            cellBg = "#fef3c7"; cellText = "#92400e";
+                            statusCls = "counter-under-min";
+                            statusTip = `Day ${dObj.day}: Below min — Shift ${codeStr} has ${val} staff (min ${minReq})`;
+                        }
+                        const todayCls = dObj.day === todayDayNum ? "today-col-cell" : "";
+                        const titleAttr = statusTip ? ` title="${escapeHtml(statusTip)}"` : "";
+                        html += `<td${titleAttr} style="width: ${dayColW}px; min-width: ${dayColW}px; height: ${rowH}px; background-color: ${cellBg}; color: ${cellText}; vertical-align: middle;" class="${cellFont} ${statusCls} ${todayCls}">${val}</td>`;
                     });
                     html += renderRightSideCells(globalRowIndex);
                     html += `</tr>`;
@@ -1921,18 +2686,222 @@
                 });
             }
 
-            function openModal(id) { const el = document.getElementById(id); if (el) el.classList.remove("hidden"); }
+            function openToolsDrawer() {
+                closeQuickCellPicker(false);
+                const drawer = document.getElementById("adminToolsDrawer");
+                const backdrop = document.getElementById("adminToolsDrawerBackdrop");
+                if (drawer) { drawer.classList.remove("drawer-closed"); drawer.classList.add("drawer-open"); }
+                if (backdrop) backdrop.classList.remove("hidden");
+            }
+            function closeToolsDrawer() {
+                const drawer = document.getElementById("adminToolsDrawer");
+                const backdrop = document.getElementById("adminToolsDrawerBackdrop");
+                if (drawer) { drawer.classList.add("drawer-closed"); drawer.classList.remove("drawer-open"); }
+                if (backdrop) backdrop.classList.add("hidden");
+            }
+
+            function openModal(id) {
+                closeQuickCellPicker(false);
+                closeToolsDrawer();
+                const el = document.getElementById(id);
+                if (el) el.classList.remove("hidden");
+            }
             function closeModal(id) { const el = document.getElementById(id); if (el) el.classList.add("hidden"); }
 
-            function showToast(msg, type) {
+            function showToast(msg, type, options) {
                 const container = document.getElementById("toastContainer");
                 if (!container) return;
+                const opts = options || {};
                 const palette = { success: "bg-emerald-800 text-white border-emerald-600", error: "bg-rose-800 text-white border-rose-600", warning: "bg-amber-800 text-white border-amber-600", info: "bg-slate-800 text-white border-slate-600" };
+                if (opts.undoable) {
+                    container.querySelectorAll(".undo-toast-item").forEach(n => n.remove());
+                }
                 const el = document.createElement("div");
-                el.className = "px-4 py-2.5 rounded-xl border shadow-lg text-xs font-semibold pointer-events-auto transition-opacity duration-300 " + (palette[type] || palette.info);
-                el.textContent = msg;
+                el.className = "px-3.5 py-2.5 rounded-xl border shadow-lg text-xs font-semibold pointer-events-auto transition-opacity duration-300 flex items-center justify-between gap-2.5 " + (opts.undoable ? "undo-toast-item " : "") + (palette[type] || palette.info);
+
+                const msgSpan = document.createElement("span");
+                msgSpan.className = "leading-snug";
+                msgSpan.textContent = msg;
+                el.appendChild(msgSpan);
+
+                if (opts.undoable) {
+                    const undoBtn = document.createElement("button");
+                    undoBtn.type = "button";
+                    undoBtn.className = "px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white font-extrabold text-[11px] shrink-0 cursor-pointer border border-white/30 transition";
+                    undoBtn.textContent = "↩️ Undo";
+                    undoBtn.addEventListener("click", function (ev) {
+                        ev.stopPropagation();
+                        el.remove();
+                        performUndo();
+                    });
+                    el.appendChild(undoBtn);
+                }
+
                 container.appendChild(el);
-                setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 300); }, 3400);
+                const duration = opts.undoable ? 4800 : 3400;
+                setTimeout(() => {
+                    if (!el.isConnected) return;
+                    el.style.opacity = "0";
+                    setTimeout(() => { if (el.isConnected) el.remove(); }, 300);
+                }, duration);
+            }
+
+            function closeQuickCellPicker(clearSelection) {
+                const picker = document.getElementById("quickCellPicker");
+                if (picker) picker.classList.add("hidden");
+                if (clearSelection && state.selectedCell) {
+                    state.selectedCell = null;
+                    renderPreservingScroll();
+                }
+            }
+
+            function openQuickCellPicker(empId, dayNum, anchorEl) {
+                if (!canEditCurrentView() || state.arrangeStaffMode) return;
+                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                if (monthRec.locked) {
+                    showToast("This month is locked. Unlock it first to edit.", "error");
+                    return;
+                }
+                const emp = state.employees.find(e => e.id === empId);
+                if (!emp) return;
+
+                state.selectedCell = { empId, dayNum };
+                renderPreservingScroll();
+
+                const picker = document.getElementById("quickCellPicker");
+                if (!picker) return;
+
+                const currentVal = ((monthRec.assignments[String(empId)] || {})[String(dayNum)]) || "";
+                const daysList = getDaysInMonthKey(state.currentMonthKey);
+                const dObj = daysList.find(d => d.day === dayNum);
+                const { flags } = analyzeRosterAlerts(monthRec, daysList);
+                const ck = empId + "_" + dayNum;
+                const fl = flags[ck];
+                const hasAlert = Boolean(fl && (fl.fatigue || fl.conflict || fl.streak));
+                const alertSummaryLine = (hasAlert && fl.reasons && fl.reasons.length > 0)
+                    ? `<div class="mb-2 px-2.5 py-1.5 rounded-xl text-[10.5px] font-bold ${fl.overridden ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-rose-50 text-rose-800 border border-rose-200"}">${fl.overridden ? "✅ Overridden: " : "⚠️ "}${escapeHtml(fl.reasons.join(" · "))}</div>`
+                    : "";
+
+                const codeButtonsHtml = state.codes.map(c => {
+                    const isCur = currentVal === c.code;
+                    const txtColor = resolveCodeTextColor(c);
+                    const patCls = getPatternClass(c.pattern);
+                    const crispCls = (patCls === "pattern-stripes" && txtColor.toLowerCase() === "#000000") ? "crisp-striped-text" : "";
+                    return `
+                        <button type="button" data-action="quick-pick-code" data-code="${escapeHtml(c.code)}"
+                            class="flex flex-col items-center justify-center px-2 py-2 rounded-xl border text-center transition cursor-pointer ${isCur ? "border-blue-600 ring-2 ring-blue-500 scale-[1.03] shadow-sm" : "border-slate-700/80 hover:brightness-95"}"
+                            style="background-color: ${escapeHtml(c.color)}; color: ${escapeHtml(txtColor)};">
+                            <span class="shift-letter ${patCls} ${crispCls}">${escapeHtml(c.code)}${isCur ? " ✓" : ""}</span>
+                            <span class="text-[9px] font-bold leading-tight mt-0.5 truncate max-w-[72px] opacity-90">${escapeHtml(c.label)}</span>
+                        </button>
+                    `;
+                }).join("");
+
+                picker.innerHTML = `
+                    <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200">
+                        <div class="min-w-0">
+                            <div class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(emp.name)}</div>
+                            <div class="text-[10px] font-bold text-slate-500">Day ${dayNum}${dObj ? " (" + escapeHtml(dObj.abbr) + ")" : ""} · Current: <span class="text-slate-800 font-black">${currentVal ? escapeHtml(currentVal) : "Empty"}</span></div>
+                        </div>
+                        <button type="button" data-action="close-quick-picker" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-extrabold text-xs cursor-pointer shrink-0">✕</button>
+                    </div>
+                    ${alertSummaryLine}
+                    <div class="grid grid-cols-4 gap-1.5 mb-2.5">${codeButtonsHtml}</div>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" data-action="quick-pick-code" data-code="CLEAR"
+                            class="flex-1 px-2.5 py-2 rounded-xl border text-xs font-extrabold transition cursor-pointer ${!currentVal ? "bg-slate-100 text-slate-400 border-slate-200" : "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"}">
+                            🧹 Clear
+                        </button>
+                        <button type="button" data-action="quick-swap-from-cell"
+                            class="px-2.5 py-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs font-extrabold cursor-pointer shrink-0 transition"
+                            title="Swap this shift with another employee">
+                            ⇄ Swap
+                        </button>
+                        ${hasAlert ? `<button type="button" data-action="quick-toggle-override" class="px-2.5 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-extrabold cursor-pointer shrink-0">${fl.overridden ? "Revoke ✔" : "Override ⚠️"}</button>` : ""}
+                    </div>
+                    <div class="hidden sm:block mt-2 pt-1.5 border-t border-slate-100 text-[10px] font-semibold text-slate-400 text-center">
+                        Keyboard: Type A/B/C/V/S · Delete to clear · Arrows to move · Esc to close
+                    </div>
+                `;
+
+                picker.classList.remove("hidden");
+
+                // Smart positioning: bottom sheet on mobile, anchored popover on desktop
+                const isMobile = window.innerWidth <= 640;
+                if (isMobile) {
+                    picker.style.left = "10px";
+                    picker.style.right = "10px";
+                    picker.style.bottom = "14px";
+                    picker.style.top = "auto";
+                    picker.style.maxWidth = "none";
+                } else {
+                    picker.style.right = "auto";
+                    picker.style.bottom = "auto";
+                    picker.style.maxWidth = "340px";
+                    const liveCell = document.querySelector(`#unifiedRosterWrapper [data-cell="1"][data-emp="${empId}"][data-day="${dayNum}"]`) || anchorEl;
+                    const rect = liveCell ? liveCell.getBoundingClientRect() : { left: window.innerWidth / 2 - 150, top: 200, bottom: 230, width: 34 };
+                    const pRect = picker.getBoundingClientRect();
+                    const pW = pRect.width || 320;
+                    const pH = pRect.height || 240;
+                    let left = rect.left + (rect.width / 2) - (pW / 2);
+                    left = Math.max(12, Math.min(window.innerWidth - pW - 12, left));
+                    let top = rect.bottom + 8;
+                    if (top + pH > window.innerHeight - 12) {
+                        top = Math.max(12, rect.top - pH - 8);
+                    }
+                    picker.style.left = Math.round(left) + "px";
+                    picker.style.top = Math.round(top) + "px";
+                }
+            }
+
+            function applyDirectCellCode(empId, dayNum, codeOrClear, keepSelection) {
+                if (!canEditCurrentView() || !initialCloudLoaded) return false;
+                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                if (monthRec.locked) {
+                    showToast("This month is locked. Unlock it first to edit.", "error");
+                    return false;
+                }
+                const forcedOp = codeOrClear === "CLEAR" ? "clear" : "apply";
+                pushUndoSnapshot();
+                pendingAuditChanges = [];
+                const changed = applyPaintToCell(empId, dayNum, forcedOp, codeOrClear);
+                if (!changed) {
+                    undoStack.pop();
+                    updateUndoRedoButtons();
+                    if (!keepSelection) closeQuickCellPicker(false);
+                    return false;
+                }
+                const monthTag = formatMonthBadge(state.currentMonthKey);
+                const summary = pendingAuditChanges.join(", ");
+                pendingAuditChanges = [];
+                if (!keepSelection) {
+                    closeQuickCellPicker(false);
+                }
+                renderPreservingScroll();
+                persistDraft(`${monthTag} | ${summary}`);
+                showToast(summary, "info", { undoable: true });
+                return true;
+            }
+
+            function moveSelectedCell(dRow, dCol) {
+                if (!state.selectedCell || !canEditCurrentView()) return;
+                const query = state.searchQuery.trim().toLowerCase();
+                let visibleEmps = state.filterEmpId === "all" ? state.employees : state.employees.filter(e => String(e.id) === String(state.filterEmpId));
+                if (query) visibleEmps = visibleEmps.filter(e => e.name.toLowerCase().includes(query));
+                if (visibleEmps.length === 0) return;
+                const totalDays = getDaysInMonthKey(state.currentMonthKey).length;
+                let empIdx = visibleEmps.findIndex(e => e.id === state.selectedCell.empId);
+                if (empIdx === -1) empIdx = 0;
+                const nextEmpIdx = Math.max(0, Math.min(visibleEmps.length - 1, empIdx + dRow));
+                const nextDay = Math.max(1, Math.min(totalDays, state.selectedCell.dayNum + dCol));
+                state.selectedCell = { empId: visibleEmps[nextEmpIdx].id, dayNum: nextDay };
+                // Hide floating mouse popup during keyboard arrow navigation (clean Excel feel!)
+                closeQuickCellPicker(false);
+                renderPreservingScroll();
+                const cellEl = document.querySelector(`#unifiedRosterWrapper [data-cell="1"][data-emp="${state.selectedCell.empId}"][data-day="${state.selectedCell.dayNum}"]`);
+                if (cellEl && cellEl.scrollIntoView) {
+                    cellEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+                }
             }
 
             function renderRulesModalContent() {
@@ -1940,21 +2909,496 @@
                 const empOpts = state.employees.map(e => `<option value="${e.id}">${escapeHtml(e.name)}</option>`).join("");
                 sel1.innerHTML = empOpts; sel2.innerHTML = empOpts;
 
+                const editable = canEditCurrentView();
                 document.getElementById("sepRulesListContainer").innerHTML = (state.separationRules || []).map((r, idx) => {
                     const e1 = state.employees.find(e => String(e.id) === String(r.emp1));
                     const e2 = state.employees.find(e => String(e.id) === String(r.emp2));
-                    return `<div class="flex items-center justify-between px-2.5 py-1.5 bg-white rounded-lg border border-slate-200"><span class="font-bold text-slate-800">${escapeHtml(e1 ? e1.name : r.emp1)} ≠ ${escapeHtml(e2 ? e2.name : r.emp2)}</span><button type="button" data-action="remove-sep-rule" data-idx="${idx}" class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold">Remove</button></div>`;
+                    return `<div class="flex items-center justify-between px-2.5 py-1.5 bg-white rounded-lg border border-slate-200"><span class="font-bold text-slate-800">${escapeHtml(e1 ? e1.name : r.emp1)} ≠ ${escapeHtml(e2 ? e2.name : r.emp2)}</span>${editable ? `<button type="button" data-action="remove-sep-rule" data-idx="${idx}" class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold cursor-pointer">Remove</button>` : ""}</div>`;
                 }).join("") || `<p class="text-slate-400">No separation rules added.</p>`;
+
+                const monthRec = (state.viewingArchive && state.viewingArchive.monthRecord)
+                    ? normalizeMonthRecord(state.viewingArchive.monthRecord, state.viewingArchive.version)
+                    : ensureMonthRecord(state.currentMonthKey);
+                const daysList = getDaysInMonthKey(state.currentMonthKey);
+                const { alerts } = analyzeRosterAlerts(monthRec, daysList);
+                const badgeMap = {
+                    streak: { label: ">5 DAYS", cls: "bg-rose-100 text-rose-800 border-rose-300" },
+                    cap: { label: "SHIFT CAP", cls: "bg-rose-100 text-rose-800 border-rose-300" },
+                    fatigue: { label: "C→A", cls: "bg-amber-100 text-amber-900 border-amber-300" },
+                    conflict: { label: "CONFLICT", cls: "bg-purple-100 text-purple-900 border-purple-300" }
+                };
+                document.getElementById("activeAlertsListContainer").innerHTML = alerts.map(a => {
+                    const b = badgeMap[a.type] || { label: "ALERT", cls: "bg-amber-100 text-amber-900 border-amber-300" };
+                    return `
+                        <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border ${a.overridden ? "bg-emerald-50 border-emerald-200" : "bg-amber-50/90 border-amber-200"}">
+                            <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+                                <span class="px-1.5 py-0.5 rounded text-[9.5px] font-black border shrink-0 ${a.overridden ? "bg-emerald-100 text-emerald-800 border-emerald-300" : b.cls}">${a.overridden ? "OVERRIDDEN" : b.label}</span>
+                                <span class="font-bold text-slate-800">${escapeHtml(a.text)}</span>
+                            </div>
+                            ${editable ? `<button type="button" data-action="toggle-alert-override" data-ck1="${escapeHtml(a.ck1)}" data-ck2="${escapeHtml(a.ck2 || "")}" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 font-extrabold text-slate-800 shrink-0 cursor-pointer">${a.overridden ? "Revoke" : "Override"}</button>` : ""}
+                        </div>
+                    `;
+                }).join("") || `<p class="text-emerald-700 font-bold">✅ All clear! No >5-day streaks, shift cap breaches, C→A fatigue, or conflicts this month.</p>`;
+            }
+
+            // Staff Summary Modal (Single Month, Full Year, All Scheduled Months, Custom Range)
+            let fairnessSortState = { key: "default", dir: 1 };
+            let fairnessScopeState = { scope: "month", year: "2026", fromKey: "2026-12", toKey: "2026-12" };
+
+            function monthRecHasAnyShifts(rec) {
+                if (!rec || !rec.assignments) return false;
+                const empKeys = Object.keys(rec.assignments);
+                for (let i = 0; i < empKeys.length; i++) {
+                    const row = rec.assignments[empKeys[i]];
+                    if (!row || typeof row !== "object") continue;
+                    const dayKeys = Object.keys(row);
+                    for (let j = 0; j < dayKeys.length; j++) {
+                        if (String(row[dayKeys[j]] || "").trim()) return true;
+                    }
+                }
+                return false;
+            }
+
+            function getAllRosterMonthKeysList() {
+                const keys = [];
+                for (let y = 2026; y <= 2030; y++) {
+                    const startM = (y === 2026) ? 12 : 1;
+                    for (let m = startM; m <= 12; m++) {
+                        keys.push(y + "-" + String(m).padStart(2, "0"));
+                    }
+                }
+                // Include any extra month keys present in state.months (just in case)
+                Object.keys(state.months || {}).forEach(k => {
+                    if (/^\d{4}-\d{2}$/.test(k) && !keys.includes(k)) keys.push(k);
+                });
+                keys.sort();
+                return keys;
+            }
+
+            function getScheduledMonthKeys() {
+                return Object.keys(state.months || {})
+                    .filter(k => /^\d{4}-\d{2}$/.test(k) && monthRecHasAnyShifts(state.months[k]))
+                    .sort();
+            }
+
+            function getPrevCalendarMonthKey(monthKey) {
+                const { year, monthIndex } = parseMonthKey(monthKey);
+                const prevDate = new Date(year, monthIndex - 1, 1);
+                return prevDate.getFullYear() + "-" + String(prevDate.getMonth() + 1).padStart(2, "0");
+            }
+
+            function resolveStaffSummaryTargetMonths() {
+                const sc = fairnessScopeState.scope;
+                if (sc === "month") {
+                    const rec = (state.viewingArchive && state.viewingArchive.monthRecord)
+                        ? normalizeMonthRecord(state.viewingArchive.monthRecord, state.viewingArchive.version)
+                        : ensureMonthRecord(state.currentMonthKey);
+                    return {
+                        entries: [{ monthKey: state.currentMonthKey, monthRec: rec }],
+                        label: `${formatMonthBadge(state.currentMonthKey)} / ${rec.version || "V1"}`
+                    };
+                }
+
+                const scheduledKeys = getScheduledMonthKeys();
+                if (sc === "year") {
+                    const yr = String(fairnessScopeState.year || state.currentMonthKey.slice(0, 4));
+                    const yearKeys = scheduledKeys.filter(k => k.startsWith(yr + "-"));
+                    return {
+                        entries: yearKeys.map(k => ({ monthKey: k, monthRec: ensureMonthRecord(k) })),
+                        label: yearKeys.length > 0
+                            ? `Year ${yr} • ${yearKeys.length} Scheduled Month(s) (${formatMonthBadge(yearKeys[0])}${yearKeys.length > 1 ? " – " + formatMonthBadge(yearKeys[yearKeys.length - 1]) : ""})`
+                            : `Year ${yr} • No scheduled months yet`
+                    };
+                }
+
+                if (sc === "all") {
+                    const keys = scheduledKeys.length > 0 ? scheduledKeys : [state.currentMonthKey];
+                    return {
+                        entries: keys.map(k => ({ monthKey: k, monthRec: ensureMonthRecord(k) })),
+                        label: scheduledKeys.length > 0
+                            ? `All Scheduled Months (${scheduledKeys.length}: ${formatMonthBadge(scheduledKeys[0])}${scheduledKeys.length > 1 ? " – " + formatMonthBadge(scheduledKeys[scheduledKeys.length - 1]) : ""})`
+                            : `All Months (showing ${formatMonthBadge(state.currentMonthKey)})`
+                    };
+                }
+
+                // Custom range
+                const allKeys = getAllRosterMonthKeysList();
+                let fromK = fairnessScopeState.fromKey || state.currentMonthKey;
+                let toK = fairnessScopeState.toKey || fromK;
+                if (fromK > toK) { const tmp = fromK; fromK = toK; toK = tmp; }
+                const rangeKeys = allKeys.filter(k => k >= fromK && k <= toK);
+                return {
+                    entries: rangeKeys.map(k => ({ monthKey: k, monthRec: state.months[k] ? ensureMonthRecord(k) : { assignments: {} } })),
+                    label: `Range: ${formatMonthBadge(fromK)} → ${formatMonthBadge(toK)} (${rangeKeys.length} Month${rangeKeys.length === 1 ? "" : "s"})`
+                };
+            }
+
+            function computeStaffSummaryRows(entries) {
+                if (!entries || entries.length === 0) {
+                    return {
+                        totalDays: 0,
+                        rows: state.employees.map((emp, idx) => ({
+                            idx, id: emp.id, name: emp.name, work: 0, off: 0, A: 0, B: 0, C: 0, other: 0, otherTitle: "", weekend: 0, maxStreak: 0
+                        }))
+                    };
+                }
+
+                // Precompute daysList & prevMonth source for each entry
+                const prepared = entries.map(entry => {
+                    const daysList = getDaysInMonthKey(entry.monthKey);
+                    const prevKey = getPrevCalendarMonthKey(entry.monthKey);
+                    const { year, monthIndex } = parseMonthKey(entry.monthKey);
+                    const prevDaysCount = new Date(year, monthIndex, 0).getDate();
+                    return { ...entry, daysList, prevKey, prevDaysCount };
+                });
+                const totalDays = prepared.reduce((sum, p) => sum + p.daysList.length, 0);
+
+                const rows = state.employees.map((emp, idx) => {
+                    let work = 0, off = 0, cntA = 0, cntB = 0, cntC = 0, other = 0, weekend = 0;
+                    const otherBreakdown = {};
+                    let curStreak = 0, maxStreak = 0;
+                    let prevProcessedKey = null;
+
+                    prepared.forEach(p => {
+                        // Reset & seed streak from previous calendar month whenever this month isn't directly consecutive to prevProcessedKey
+                        if (prevProcessedKey === null || p.prevKey !== prevProcessedKey) {
+                            curStreak = 0;
+                            const prevRec = getPreviousMonthSource(p.prevKey).record || { assignments: {} };
+                            const prevAssign = (prevRec.assignments && prevRec.assignments[String(emp.id)]) || {};
+                            for (let back = 0; back < 10; back++) {
+                                const pDay = p.prevDaysCount - back;
+                                if (pDay < 1) break;
+                                if (isWorkDayCode(prevAssign[String(pDay)] || "")) curStreak++;
+                                else break;
+                            }
+                        }
+
+                        const empAssign = (p.monthRec.assignments && p.monthRec.assignments[String(emp.id)]) || {};
+                        p.daysList.forEach(dObj => {
+                            const code = String(empAssign[String(dObj.day)] || "").trim().toUpperCase();
+                            if (isWorkDayCode(code)) {
+                                work++;
+                                curStreak++;
+                                if (curStreak > maxStreak) maxStreak = curStreak;
+                                if (dObj.isWeekend) weekend++;
+                            } else {
+                                off++;
+                                curStreak = 0;
+                            }
+                            if (code === "A") cntA++;
+                            else if (code === "B") cntB++;
+                            else if (code === "C") cntC++;
+                            else if (code) {
+                                other++;
+                                otherBreakdown[code] = (otherBreakdown[code] || 0) + 1;
+                            }
+                        });
+                        prevProcessedKey = p.monthKey;
+                    });
+
+                    const otherTitle = Object.keys(otherBreakdown).map(k => `${k}:${otherBreakdown[k]}`).join(", ");
+                    return { idx, id: emp.id, name: emp.name, work, off, A: cntA, B: cntB, C: cntC, other, otherTitle, weekend, maxStreak };
+                });
+
+                return { totalDays, rows };
+            }
+
+            function syncFairnessScopeControlsUI() {
+                const sc = fairnessScopeState.scope;
+                document.querySelectorAll(".fairness-scope-btn").forEach(btn => {
+                    const active = btn.dataset.scope === sc;
+                    btn.className = active
+                        ? "fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-slate-900 text-white shadow-2xs transition cursor-pointer"
+                        : "fairness-scope-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer";
+                });
+                const yearWrap = document.getElementById("fairnessYearPickerWrap");
+                const rangeWrap = document.getElementById("fairnessRangePickerWrap");
+                if (yearWrap) yearWrap.classList.toggle("hidden", sc !== "year");
+                if (rangeWrap) rangeWrap.classList.toggle("hidden", sc !== "range");
+            }
+
+            function renderFairnessSummaryTable() {
+                const tbody = document.getElementById("fairnessTableBody");
+                const tfoot = document.getElementById("fairnessTableFoot");
+                const kpiStrip = document.getElementById("fairnessKpiStrip");
+                const subtitle = document.getElementById("fairnessMonthSubtitle");
+                if (!tbody || !tfoot || !kpiStrip) return;
+
+                syncFairnessScopeControlsUI();
+                const { entries, label } = resolveStaffSummaryTargetMonths();
+                const { totalDays, rows } = computeStaffSummaryRows(entries);
+
+                if (subtitle) {
+                    subtitle.textContent = `${label} • ${state.employees.length} Staff (${totalDays} days)`;
+                }
+
+                const sorted = [...rows];
+                if (fairnessSortState.key !== "default") {
+                    const k = fairnessSortState.key, dir = fairnessSortState.dir;
+                    sorted.sort((a, b) => {
+                        if (k === "name") return a.name.localeCompare(b.name) * dir;
+                        return ((a[k] || 0) - (b[k] || 0)) * dir;
+                    });
+                }
+
+                // KPI range cards (calculated over staff with work > 0 so fully-on-vacation staff don't skew min)
+                const activeRows = rows.filter(r => r.work > 0);
+                const calcRange = (arr, key) => {
+                    if (arr.length === 0) return { min: 0, max: 0, avg: "0.0" };
+                    let mn = Infinity, mx = -Infinity, sum = 0;
+                    arr.forEach(r => { const v = r[key] || 0; if (v < mn) mn = v; if (v > mx) mx = v; sum += v; });
+                    return { min: mn, max: mx, avg: (sum / arr.length).toFixed(1) };
+                };
+                const rWork = calcRange(activeRows, "work");
+                const rC = calcRange(activeRows, "C");
+                const rWknd = calcRange(activeRows, "weekend");
+                const over5Count = rows.filter(r => r.maxStreak > MAX_CONSECUTIVE_WORK_DAYS).length;
+
+                kpiStrip.innerHTML = `
+                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="text-[10px] font-bold text-slate-500">Work Days (Min–Max)</div>
+                        <div class="text-sm font-black text-slate-900 mt-0.5">${rWork.min} – ${rWork.max} <span class="text-[10px] font-bold text-slate-500">(Avg ${rWork.avg})</span></div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
+                        <div class="text-[10px] font-bold text-slate-600">Night Shifts C (Min–Max)</div>
+                        <div class="text-sm font-black text-slate-900 mt-0.5">${rC.min} – ${rC.max} <span class="text-[10px] font-bold text-slate-500">(Avg ${rC.avg})</span></div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200">
+                        <div class="text-[10px] font-bold text-indigo-700">Weekend Days (Min–Max)</div>
+                        <div class="text-sm font-black text-indigo-950 mt-0.5">${rWknd.min} – ${rWknd.max} <span class="text-[10px] font-bold text-indigo-600">(Avg ${rWknd.avg})</span></div>
+                    </div>
+                    <div class="p-2.5 rounded-xl ${over5Count > 0 ? "bg-rose-50 border-rose-200" : "bg-emerald-50 border-emerald-200"} border">
+                        <div class="text-[10px] font-bold ${over5Count > 0 ? "text-rose-700" : "text-emerald-700"}">Consecutive Run &gt; 5d</div>
+                        <div class="text-sm font-black ${over5Count > 0 ? "text-rose-900" : "text-emerald-900"} mt-0.5">${over5Count > 0 ? `⚠️ ${over5Count} Staff` : "✅ 0 Staff"}</div>
+                    </div>
+                `;
+
+                tbody.innerHTML = sorted.map(r => {
+                    const streakBadge = r.maxStreak > MAX_CONSECUTIVE_WORK_DAYS
+                        ? `<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 font-black">⚠️ ${r.maxStreak}</span>`
+                        : `<span class="font-extrabold text-slate-700">${r.maxStreak}</span>`;
+                    return `
+                        <tr class="hover:bg-slate-50">
+                            <td class="px-3 py-2 text-left font-extrabold text-slate-900 whitespace-nowrap">${escapeHtml(r.name)}</td>
+                            <td class="px-2 py-2 font-black text-slate-900">${r.work}</td>
+                            <td class="px-2 py-2 font-bold text-slate-500">${r.off}</td>
+                            <td class="px-2 py-2 font-extrabold bg-amber-50/60 text-amber-950">${r.A}</td>
+                            <td class="px-2 py-2 font-extrabold bg-sky-50/60 text-sky-950">${r.B}</td>
+                            <td class="px-2 py-2 font-extrabold bg-slate-100/70 text-slate-900">${r.C}</td>
+                            <td class="px-2 py-2 font-bold text-slate-600" title="${escapeHtml(r.otherTitle || "None")}">${r.other || "—"}</td>
+                            <td class="px-2 py-2 font-extrabold text-indigo-900">${r.weekend}</td>
+                            <td class="px-2 py-2">${streakBadge}</td>
+                        </tr>
+                    `;
+                }).join("");
+
+                const avgOf = (k) => rows.length ? (rows.reduce((s, r) => s + (r[k] || 0), 0) / rows.length).toFixed(1) : "0.0";
+                const maxRunAll = rows.reduce((m, r) => Math.max(m, r.maxStreak), 0);
+                tfoot.innerHTML = `
+                    <tr>
+                        <td class="px-3 py-2 text-left">Team Average (${rows.length})</td>
+                        <td class="px-2 py-2">${avgOf("work")}</td>
+                        <td class="px-2 py-2">${avgOf("off")}</td>
+                        <td class="px-2 py-2">${avgOf("A")}</td>
+                        <td class="px-2 py-2">${avgOf("B")}</td>
+                        <td class="px-2 py-2">${avgOf("C")}</td>
+                        <td class="px-2 py-2">${avgOf("other")}</td>
+                        <td class="px-2 py-2">${avgOf("weekend")}</td>
+                        <td class="px-2 py-2">Max ${maxRunAll}</td>
+                    </tr>
+                `;
+            }
+
+            function openFairnessSummaryModal() {
+                fairnessSortState = { key: "default", dir: 1 };
+                const curYear = state.currentMonthKey.slice(0, 4);
+                const scheduledKeys = getScheduledMonthKeys();
+                const allKeys = getAllRosterMonthKeysList();
+                const scheduledSet = new Set(scheduledKeys);
+
+                fairnessScopeState = {
+                    scope: "month",
+                    year: curYear,
+                    fromKey: scheduledKeys.length > 0 ? scheduledKeys[0] : state.currentMonthKey,
+                    toKey: scheduledKeys.length > 0 ? scheduledKeys[scheduledKeys.length - 1] : state.currentMonthKey
+                };
+
+                const yearSel = document.getElementById("fairnessYearSelect");
+                if (yearSel) {
+                    const years = [...new Set(["2026", "2027", "2028", "2029", "2030", curYear, ...scheduledKeys.map(k => k.slice(0, 4))])].sort();
+                    yearSel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join("");
+                    yearSel.value = curYear;
+                }
+
+                const fromSel = document.getElementById("fairnessRangeFromSelect");
+                const toSel = document.getElementById("fairnessRangeToSelect");
+                if (fromSel && toSel) {
+                    const opts = allKeys.map(k => `<option value="${k}">${escapeHtml(formatMonthBadge(k))}${scheduledSet.has(k) ? " ●" : ""}</option>`).join("");
+                    fromSel.innerHTML = opts;
+                    toSel.innerHTML = opts;
+                    fromSel.value = fairnessScopeState.fromKey;
+                    toSel.value = fairnessScopeState.toKey;
+                }
+
+                renderFairnessSummaryTable();
+                openModal("fairnessSummaryModal");
+            }
+
+            // Quick Swap Shifts Modal
+            function updateQuickSwapPreview() {
+                const e1Sel = document.getElementById("swapEmp1Select");
+                const e2Sel = document.getElementById("swapEmp2Select");
+                const dFromSel = document.getElementById("swapDayFromSelect");
+                const dToSel = document.getElementById("swapDayToSelect");
+                const box = document.getElementById("quickSwapPreviewBox");
+                const btn = document.getElementById("confirmQuickSwapBtn");
+                if (!e1Sel || !e2Sel || !dFromSel || !dToSel || !box || !btn) return;
+
+                const emp1Id = Number(e1Sel.value), emp2Id = Number(e2Sel.value);
+                const dFrom = Number(dFromSel.value), dTo = Number(dToSel.value);
+                const emp1 = state.employees.find(e => e.id === emp1Id);
+                const emp2 = state.employees.find(e => e.id === emp2Id);
+
+                if (!emp1 || !emp2 || emp1Id === emp2Id) {
+                    box.innerHTML = `<div class="text-rose-700 font-bold py-1">⚠️ Please select two different employees.</div>`;
+                    btn.disabled = true;
+                    return;
+                }
+                if (dFrom > dTo) {
+                    box.innerHTML = `<div class="text-rose-700 font-bold py-1">⚠️ "From Day" must be less than or equal to "To Day".</div>`;
+                    btn.disabled = true;
+                    return;
+                }
 
                 const monthRec = ensureMonthRecord(state.currentMonthKey);
                 const daysList = getDaysInMonthKey(state.currentMonthKey);
-                const { alerts } = analyzeRosterAlerts(monthRec, daysList);
-                document.getElementById("activeAlertsListContainer").innerHTML = alerts.map(a => `
-                    <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border ${a.overridden ? "bg-emerald-50 border-emerald-200" : "bg-amber-50 border-amber-200"}">
-                        <span class="font-bold text-slate-800">${a.overridden ? "✅ [Overridden]" : "⚠️"} ${escapeHtml(a.text)}</span>
-                        <button type="button" data-action="toggle-alert-override" data-ck1="${a.ck1}" data-ck2="${a.ck2 || ""}" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-extrabold text-slate-800 shrink-0">${a.overridden ? "Revoke" : "Override"}</button>
-                    </div>
-                `).join("") || `<p class="text-emerald-700 font-bold">No active fatigue or conflict alerts this month.</p>`;
+                const a1 = monthRec.assignments[String(emp1Id)] || {};
+                const a2 = monthRec.assignments[String(emp2Id)] || {};
+
+                let diffCount = 0;
+                let html = "";
+                for (let d = dFrom; d <= dTo; d++) {
+                    const dObj = daysList.find(x => x.day === d);
+                    const v1 = a1[String(d)] || "";
+                    const v2 = a2[String(d)] || "";
+                    const same = v1 === v2;
+                    if (!same) diffCount++;
+                    const badge = (code) => {
+                        if (!code) return `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 font-bold">OFF</span>`;
+                        const def = getCodeDef(code);
+                        const txt = resolveCodeTextColor(def);
+                        return `<span class="px-1.5 py-0.5 rounded border border-slate-700/60 font-black" style="background-color:${escapeHtml(def.color)};color:${escapeHtml(txt)};">${escapeHtml(def.code)}</span>`;
+                    };
+                    html += `
+                        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border ${same ? "border-slate-100 opacity-60" : "border-slate-200"}">
+                            <span class="font-extrabold text-slate-700 shrink-0">Day ${d}${dObj ? " (" + escapeHtml(dObj.abbr) + ")" : ""}</span>
+                            <span class="flex items-center gap-1.5 flex-wrap justify-end">
+                                <span class="font-bold text-slate-800 truncate max-w-[90px]">${escapeHtml(emp1.name)}</span>
+                                ${badge(v1)}
+                                <span class="text-sky-600 font-black">⇄</span>
+                                ${badge(v2)}
+                                <span class="font-bold text-slate-800 truncate max-w-[90px]">${escapeHtml(emp2.name)}</span>
+                            </span>
+                        </div>
+                    `;
+                }
+                if (diffCount === 0) {
+                    html += `<div class="text-amber-700 font-bold pt-1 text-center">Both employees already have identical shifts on the selected day(s).</div>`;
+                }
+                box.innerHTML = html;
+                btn.disabled = diffCount === 0;
+            }
+
+            function openQuickSwapModal(preEmpId, preDayNum) {
+                if (!canEditCurrentView()) {
+                    showToast("Switch to Draft mode first to swap shifts.", "warning");
+                    return;
+                }
+                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                if (monthRec.locked) {
+                    showToast("This month is locked. Unlock it first to edit.", "error");
+                    return;
+                }
+                if (state.employees.length < 2) {
+                    showToast("Need at least 2 employees to swap shifts.", "warning");
+                    return;
+                }
+                const e1Sel = document.getElementById("swapEmp1Select");
+                const e2Sel = document.getElementById("swapEmp2Select");
+                const dFromSel = document.getElementById("swapDayFromSelect");
+                const dToSel = document.getElementById("swapDayToSelect");
+                if (!e1Sel || !e2Sel || !dFromSel || !dToSel) return;
+
+                const empOpts = state.employees.map(e => `<option value="${e.id}">${escapeHtml(e.name)}</option>`).join("");
+                e1Sel.innerHTML = empOpts;
+                e2Sel.innerHTML = empOpts;
+
+                const defaultEmp1 = (preEmpId && state.employees.some(e => e.id === preEmpId)) ? preEmpId : state.employees[0].id;
+                const defaultEmp2Obj = state.employees.find(e => e.id !== defaultEmp1) || state.employees[0];
+                e1Sel.value = String(defaultEmp1);
+                e2Sel.value = String(defaultEmp2Obj.id);
+
+                const daysList = getDaysInMonthKey(state.currentMonthKey);
+                const dayOpts = daysList.map(d => `<option value="${d.day}">Day ${d.day} (${escapeHtml(d.abbr)})</option>`).join("");
+                dFromSel.innerHTML = dayOpts;
+                dToSel.innerHTML = dayOpts;
+
+                const startDay = (preDayNum && preDayNum >= 1 && preDayNum <= daysList.length) ? preDayNum : 1;
+                dFromSel.value = String(startDay);
+                dToSel.value = String(startDay);
+
+                updateQuickSwapPreview();
+                openModal("quickSwapModal");
+            }
+
+            function executeQuickSwap() {
+                if (!canEditCurrentView() || !initialCloudLoaded) return;
+                const monthRec = ensureMonthRecord(state.currentMonthKey);
+                if (monthRec.locked) { showToast("Month is locked.", "error"); return; }
+
+                const emp1Id = Number(document.getElementById("swapEmp1Select").value);
+                const emp2Id = Number(document.getElementById("swapEmp2Select").value);
+                const dFrom = Number(document.getElementById("swapDayFromSelect").value);
+                const dTo = Number(document.getElementById("swapDayToSelect").value);
+                if (!emp1Id || !emp2Id || emp1Id === emp2Id || dFrom > dTo) return;
+
+                const emp1 = state.employees.find(e => e.id === emp1Id);
+                const emp2 = state.employees.find(e => e.id === emp2Id);
+                if (!emp1 || !emp2) return;
+
+                pushUndoSnapshot();
+                const e1Key = String(emp1Id), e2Key = String(emp2Id);
+                if (!monthRec.assignments[e1Key]) monthRec.assignments[e1Key] = {};
+                if (!monthRec.assignments[e2Key]) monthRec.assignments[e2Key] = {};
+
+                let swappedDays = 0;
+                for (let d = dFrom; d <= dTo; d++) {
+                    const dKey = String(d);
+                    const v1 = monthRec.assignments[e1Key][dKey] || null;
+                    const v2 = monthRec.assignments[e2Key][dKey] || null;
+                    if (v1 === v2) continue;
+                    swappedDays++;
+                    if (v2) monthRec.assignments[e1Key][dKey] = v2; else delete monthRec.assignments[e1Key][dKey];
+                    if (v1) monthRec.assignments[e2Key][dKey] = v1; else delete monthRec.assignments[e2Key][dKey];
+                    delete monthRec.syncedLeaves[e1Key + "_" + dKey];
+                    delete monthRec.syncedLeaves[e2Key + "_" + dKey];
+                    delete monthRec.overrides[e1Key + "_" + dKey];
+                    delete monthRec.overrides[e2Key + "_" + dKey];
+                }
+
+                if (swappedDays === 0) {
+                    undoStack.pop();
+                    updateUndoRedoButtons();
+                    showToast("No differences to swap.", "info");
+                    return;
+                }
+
+                const dayLabel = dFrom === dTo ? `Day ${dFrom}` : `Days ${dFrom}–${dTo}`;
+                const summary = `Swapped ${emp1.name} ⇄ ${emp2.name} (${dayLabel})`;
+                closeModal("quickSwapModal");
+                renderPreservingScroll();
+                persistDraft(`${formatMonthBadge(state.currentMonthKey)} | ${summary}`);
+                showToast(summary, "success", { undoable: true });
             }
 
             function openReadReceiptsModal() {
@@ -2304,11 +3748,6 @@
                 const idx = ROTATION_ORDER_ACBA.indexOf(String(prevShift).toUpperCase());
                 return idx === -1 ? "A" : ROTATION_ORDER_ACBA[(idx + 1) % ROTATION_ORDER_ACBA.length];
             }
-
-            const MAX_CONSECUTIVE_WORK_DAYS = 5;
-            const HARD_MAX_STAFF_A = 5; // Shift A NEVER allows 6+ employees on the same shift!
-            const DEFAULT_AUTO_MAX_BC = 6; // Shifts B and C allow up to 6 employees on the same shift
-            const LEAVE_OFF_CODES_SET = new Set(["V", "S", "E", "CD"]);
 
             // Per-shift block length bounds (STRICT HARD CAP: <= 5 consecutive work days for ALL shifts!):
             // - Shift A: 3–5 (or 3–4 in Short A Focus mode)
@@ -3565,15 +5004,17 @@
             bindDimensionControl("dimRowHeightRange", "dimRowHeightNum", "rowHeight", 24, 52, DEFAULT_DIMENSIONS.rowHeight);
 
             document.getElementById("monthPartSelect").addEventListener("change", function (e) {
+                closeQuickCellPicker(true);
                 const yStr = document.getElementById("yearPartSelect").value || "2026";
                 if (e.target.value) { state.currentMonthKey = normalizeRosterMonthKey(yStr + "-" + e.target.value); renderAll(); recordStaffReadReceipt(); }
             });
             document.getElementById("yearPartSelect").addEventListener("change", function (e) {
+                closeQuickCellPicker(true);
                 const yStr = e.target.value, prevMonthVal = document.getElementById("monthPartSelect").value || "12";
                 if (yStr) { state.currentMonthKey = normalizeRosterMonthKey(yStr + "-" + (yStr === "2026" ? "12" : prevMonthVal)); renderAll(); recordStaffReadReceipt(); }
             });
-            document.getElementById("empFilterSelect").addEventListener("change", function (e) { state.filterEmpId = e.target.value; renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey)); });
-            document.getElementById("empSearchInput").addEventListener("input", function (e) { state.searchQuery = e.target.value; renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey)); });
+            document.getElementById("empFilterSelect").addEventListener("change", function (e) { closeQuickCellPicker(true); state.filterEmpId = e.target.value; renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey)); });
+            document.getElementById("empSearchInput").addEventListener("input", function (e) { closeQuickCellPicker(true); state.searchQuery = e.target.value; renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey)); });
             document.getElementById("clearMonthConfirmInput").addEventListener("input", function (e) { const btn = document.getElementById("confirmClearMonthBtn"); if (btn) btn.disabled = (e.target.value.trim().toUpperCase() !== "CLEAR"); });
             document.getElementById("codeEditorColorPicker").addEventListener("input", function (e) { document.getElementById("codeEditorHexInput").value = e.target.value.toUpperCase(); updateCodePreviewBox(); });
             document.getElementById("codeEditorHexInput").addEventListener("input", function (e) { const val = e.target.value.trim(); if (/^#[0-9A-Fa-f]{6}$/.test(val)) { document.getElementById("codeEditorColorPicker").value = val; updateCodePreviewBox(); } });
@@ -3581,38 +5022,134 @@
             document.getElementById("codeEditorTextHexInput").addEventListener("input", function (e) { const val = e.target.value.trim(); if (/^#[0-9A-Fa-f]{6}$/.test(val)) { document.getElementById("codeEditorTextColorPicker").value = val; updateCodePreviewBox(); } });
             document.getElementById("codeEditorCodeInput").addEventListener("input", updateCodePreviewBox);
             document.querySelectorAll('input[name="codePatternRadio"]').forEach(r => r.addEventListener("change", updateCodePreviewBox));
-            document.addEventListener("keydown", function (e) { if (!canEditCurrentView()) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); performUndo(); } if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); performRedo(); } });
-            window.addEventListener("resize", renderPreservingScroll);
+
+            document.addEventListener("keydown", function (e) {
+                if (e.key === "Escape") {
+                    const openModalIds = ["publishConfirmModal", "fairnessSummaryModal", "quickSwapModal", "rulesAlertsModal"];
+                    for (const mid of openModalIds) {
+                        const mEl = document.getElementById(mid);
+                        if (mEl && !mEl.classList.contains("hidden")) {
+                            e.preventDefault();
+                            closeModal(mid);
+                            return;
+                        }
+                    }
+                    const drawerEl = document.getElementById("adminToolsDrawer");
+                    if (drawerEl && drawerEl.classList.contains("drawer-open")) {
+                        e.preventDefault();
+                        closeToolsDrawer();
+                        return;
+                    }
+                }
+                if (!canEditCurrentView()) return;
+                const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+                const isTypingInField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable);
+
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); performUndo(); return; }
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); performRedo(); return; }
+
+                if (e.key === "Escape") {
+                    const pickerEl = document.getElementById("quickCellPicker");
+                    if (pickerEl && !pickerEl.classList.contains("hidden")) {
+                        e.preventDefault();
+                        closeQuickCellPicker(false);
+                        return;
+                    }
+                    if (state.editMode === "paint") {
+                        e.preventDefault();
+                        state.editMode = "safe";
+                        renderPreservingScroll();
+                        showToast("Switched back to ✋ Safe Mode.", "info");
+                        return;
+                    }
+                    if (state.selectedCell) {
+                        e.preventDefault();
+                        closeQuickCellPicker(true);
+                    }
+                    return;
+                }
+
+                if (isTypingInField || e.ctrlKey || e.metaKey || e.altKey) return;
+                if (document.querySelector('[id$="Modal"]:not(.hidden)')) return;
+                if (state.editMode !== "safe" || !state.selectedCell || state.arrangeStaffMode) return;
+
+                if (e.key === "ArrowUp") { e.preventDefault(); moveSelectedCell(-1, 0); return; }
+                if (e.key === "ArrowDown") { e.preventDefault(); moveSelectedCell(1, 0); return; }
+                if (e.key === "ArrowLeft") { e.preventDefault(); moveSelectedCell(0, -1); return; }
+                if (e.key === "ArrowRight") { e.preventDefault(); moveSelectedCell(0, 1); return; }
+
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openQuickCellPicker(state.selectedCell.empId, state.selectedCell.dayNum, null);
+                    return;
+                }
+
+                if (e.key === "Delete" || e.key === "Backspace") {
+                    e.preventDefault();
+                    applyDirectCellCode(state.selectedCell.empId, state.selectedCell.dayNum, "CLEAR", true);
+                    return;
+                }
+
+                if (e.key.length === 1 && /[a-zA-Z]/.test(e.key)) {
+                    const ch = e.key.toUpperCase();
+                    const matched = state.codes.find(c => String(c.code || "").toUpperCase() === ch);
+                    if (matched) {
+                        e.preventDefault();
+                        applyDirectCellCode(state.selectedCell.empId, state.selectedCell.dayNum, matched.code, true);
+                    }
+                }
+            });
+
+            window.addEventListener("resize", function () {
+                closeQuickCellPicker(false);
+                renderPreservingScroll();
+            });
+
+            const scrollContainerEl = document.getElementById("rosterScrollContainer");
+            if (scrollContainerEl) {
+                scrollContainerEl.addEventListener("scroll", function () {
+                    if (window.innerWidth > 640) closeQuickCellPicker(false);
+                }, { passive: true });
+            }
 
             document.body.addEventListener("click", function (e) {
+                const pickerEl = document.getElementById("quickCellPicker");
+                if (pickerEl && !pickerEl.classList.contains("hidden") && !e.target.closest("#quickCellPicker") && !e.target.closest("[data-cell]")) {
+                    closeQuickCellPicker(false);
+                }
                 const actionEl = e.target.closest("[data-action]");
                 if (!actionEl) return;
                 e.stopPropagation();
                 const action = actionEl.dataset.action;
 
                 if (action === "close-modal") closeModal(actionEl.dataset.modal);
-                else if (action === "sign-out" && authInstance) authInstance.signOut();
+                else if (action === "sign-out" && authInstance) { closeQuickCellPicker(true); state.editMode = "safe"; authInstance.signOut(); }
                 else if (action === "open-change-password") { document.getElementById("curPassInput").value = ""; document.getElementById("newPassInput").value = ""; document.getElementById("confPassInput").value = ""; document.getElementById("passChangeError").classList.add("hidden"); openModal("changePasswordModal"); }
                 else if (action === "prev-month") {
                     if (state.currentMonthKey === "2026-12") return;
+                    closeQuickCellPicker(true);
                     const { year, monthIndex } = parseMonthKey(state.currentMonthKey);
                     const prevDate = new Date(year, monthIndex - 1, 1);
                     const candidateKey = prevDate.getFullYear() + "-" + String(prevDate.getMonth() + 1).padStart(2, "0");
                     if (candidateKey >= "2026-12") { state.currentMonthKey = normalizeRosterMonthKey(candidateKey); renderAll(); recordStaffReadReceipt(); }
                 } else if (action === "next-month") {
                     if (state.currentMonthKey === "2030-12") return;
+                    closeQuickCellPicker(true);
                     const { year, monthIndex } = parseMonthKey(state.currentMonthKey);
                     const nextDate = new Date(year, monthIndex + 1, 1);
                     const candidateKey = nextDate.getFullYear() + "-" + String(nextDate.getMonth() + 1).padStart(2, "0");
                     if (candidateKey <= "2030-12") { state.currentMonthKey = normalizeRosterMonthKey(candidateKey); renderAll(); recordStaffReadReceipt(); }
                 } else if (action === "jump-today") {
+                    closeQuickCellPicker(true);
                     const now = new Date();
                     const rawKey = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
                     state.currentMonthKey = rawKey < "2026-12" ? "2026-12" : (rawKey > "2030-12" ? "2030-12" : normalizeRosterMonthKey(rawKey));
                     renderAll(); recordStaffReadReceipt();
-                } else if (action === "print-roster") handlePrintPDF();
-                else if (action === "toggle-prev-week" && state.isAdmin) { state.showPrevWeek = !state.showPrevWeek; renderPreservingScroll(); }
+                } else if (action === "print-roster") { closeQuickCellPicker(true); handlePrintPDF(); }
+                else if (action === "toggle-prev-week" && state.isAdmin) { closeQuickCellPicker(false); state.showPrevWeek = !state.showPrevWeek; renderPreservingScroll(); }
                 else if (action === "toggle-draft-published" && state.isAdmin) {
+                    closeQuickCellPicker(true);
+                    state.editMode = "safe";
                     if (state.viewingArchive) {
                         state.viewingArchive = null;
                         state.viewingDraft = true;
@@ -3674,14 +5211,50 @@
                     persistDraft("Restored approved " + formatMonthBadge(state.currentMonthKey) + " (" + ver + ") into Draft");
                     showToast("Restored " + ver + " into Draft!", "success");
                 }
-                else if (action === "publish-draft" && state.isAdmin) publishDraftToOfficial();
+                else if (action === "publish-draft" && state.isAdmin) openPublishConfirmModal();
+                else if (action === "apply-suggested-version" && state.isAdmin) {
+                    const inp = document.getElementById("publishVersionInput");
+                    if (inp) { inp.value = publishModalSuggestedVer; updatePublishModalValidation(); inp.focus(); }
+                }
+                else if (action === "confirm-publish-draft" && state.isAdmin) {
+                    const inp = document.getElementById("publishVersionInput");
+                    publishDraftToOfficial(inp ? inp.value.trim() : undefined);
+                }
+                else if (action === "open-rules-from-publish" && state.isAdmin) {
+                    closeModal("publishConfirmModal");
+                    renderRulesModalContent();
+                    openModal("rulesAlertsModal");
+                }
+                else if (action === "open-fairness-modal" && state.isAdmin) openFairnessSummaryModal();
+                else if (action === "set-fairness-scope" && state.isAdmin) {
+                    const sc = actionEl.dataset.scope;
+                    if (sc && ["month", "year", "all", "range"].includes(sc)) {
+                        fairnessScopeState.scope = sc;
+                        renderFairnessSummaryTable();
+                    }
+                }
+                else if (action === "sort-fairness" && state.isAdmin) {
+                    const col = actionEl.dataset.sort;
+                    if (col) {
+                        if (fairnessSortState.key === col) fairnessSortState.dir *= -1;
+                        else { fairnessSortState.key = col; fairnessSortState.dir = col === "name" ? 1 : -1; }
+                        renderFairnessSummaryTable();
+                    }
+                }
+                else if (action === "open-quick-swap-modal" && canEditCurrentView()) openQuickSwapModal(null, null);
+                else if (action === "quick-swap-from-cell" && canEditCurrentView() && state.selectedCell) {
+                    const sel = { ...state.selectedCell };
+                    closeQuickCellPicker(false);
+                    openQuickSwapModal(sel.empId, sel.dayNum);
+                }
+                else if (action === "confirm-quick-swap" && canEditCurrentView()) executeQuickSwap();
                 else if (action === "open-receipts-modal" && state.isAdmin) openReadReceiptsModal();
                 else if (action === "open-audit-modal" && state.isAdmin) openAuditLogModal();
                 else if (action === "undo-action") performUndo();
                 else if (action === "redo-action") performRedo();
                 else if (action === "open-sync-leaves" && canEditCurrentView()) { document.getElementById("syncLeavesResultText").textContent = ""; openModal("syncLeavesModal"); }
                 else if (action === "run-leave-sync" && canEditCurrentView()) runSyncFromPlanner(actionEl.dataset.source);
-                else if (action === "open-rules-modal" && canEditCurrentView()) { renderRulesModalContent(); openModal("rulesAlertsModal"); }
+                else if (action === "open-rules-modal" && state.isAdmin) { renderRulesModalContent(); openModal("rulesAlertsModal"); }
                 else if (action === "add-sep-rule" && canEditCurrentView()) {
                     const e1 = document.getElementById("ruleEmp1Select").value, e2 = document.getElementById("ruleEmp2Select").value;
                     if (!e1 || !e2 || e1 === e2) return;
@@ -3689,17 +5262,45 @@
                 } else if (action === "remove-sep-rule" && canEditCurrentView()) {
                     pushUndoSnapshot(); state.separationRules.splice(Number(actionEl.dataset.idx), 1); renderPreservingScroll(); persistDraft("Removed non-coincidence rule"); renderRulesModalContent();
                 } else if (action === "toggle-alert-override" && canEditCurrentView()) toggleCellOverride(actionEl.dataset.ck1, actionEl.dataset.ck2 || null);
+                else if (action === "open-tools-drawer" && state.isAdmin) openToolsDrawer();
+                else if (action === "close-tools-drawer") closeToolsDrawer();
                 else if (action === "toggle-arrange-staff" && canEditCurrentView()) {
                     state.arrangeStaffMode = !state.arrangeStaffMode;
                     const btn = document.getElementById("arrangeStaffBtn");
-                    btn.textContent = state.arrangeStaffMode ? "✓ Done Staff Order" : "↕️ Arrange Staff";
+                    if (btn) btn.textContent = state.arrangeStaffMode ? "✓ Done Staff Order" : "↕️ Arrange Staff";
+                    if (state.arrangeStaffMode) closeToolsDrawer();
                     renderPreservingScroll();
                 } else if (action === "save-dept-title-inline" && canEditCurrentView()) {
                     const val = document.getElementById("adminDeptTitleInput").value.trim();
                     if (!val) return;
                     pushUndoSnapshot(); state.departmentTitle = val; renderPreservingScroll(); persistDraft("Updated department title to " + val);
                 } else if (action === "reset-dimensions" && canEditCurrentView()) { pushUndoSnapshot(); state.dimensions = { ...DEFAULT_DIMENSIONS }; renderPreservingScroll(); persistDraft("Reset layout sizes"); }
-                else if (action === "select-brush" && canEditCurrentView()) { state.activeBrush = actionEl.dataset.code; renderPreservingScroll(); }
+                else if (action === "set-safe-mode" && canEditCurrentView()) {
+                    state.editMode = "safe";
+                    closeQuickCellPicker(false);
+                    renderPreservingScroll();
+                }
+                else if (action === "set-paint-mode" && canEditCurrentView()) {
+                    state.editMode = "paint";
+                    closeQuickCellPicker(true);
+                    renderPreservingScroll();
+                }
+                else if (action === "select-brush" && canEditCurrentView()) {
+                    state.editMode = "paint";
+                    state.activeBrush = actionEl.dataset.code;
+                    closeQuickCellPicker(true);
+                    renderPreservingScroll();
+                }
+                else if (action === "close-quick-picker") {
+                    closeQuickCellPicker(false);
+                }
+                else if (action === "quick-pick-code" && canEditCurrentView() && state.selectedCell) {
+                    applyDirectCellCode(state.selectedCell.empId, state.selectedCell.dayNum, actionEl.dataset.code, false);
+                }
+                else if (action === "quick-toggle-override" && canEditCurrentView() && state.selectedCell) {
+                    toggleCellOverride(state.selectedCell.empId + "_" + state.selectedCell.dayNum, null);
+                    closeQuickCellPicker(false);
+                }
                 else if (action === "open-edit-header" && canEditCurrentView()) { const monthRec = ensureMonthRecord(state.currentMonthKey); document.getElementById("rosterTitleInput").value = state.departmentTitle; document.getElementById("rosterVersionInput").value = monthRec.version; openModal("editHeaderModal"); }
                 else if (action === "increment-version-input" && canEditCurrentView()) { const inp = document.getElementById("rosterVersionInput"); const match = inp.value.trim().match(/^([A-Za-z]*)(\d+)$/); inp.value = match ? ((match[1] || "V") + (Number(match[2]) + 1)) : "V2"; }
                 else if (action === "add-employee" && canEditCurrentView()) { pushUndoSnapshot(); const maxId = state.employees.reduce((max, emp) => Math.max(max, Number(emp.id) || 0), 0); state.employees.push({ id: maxId + 1, name: "Employee " + (state.employees.length + 1), username: "" }); renderPreservingScroll(); persistDraft("Added new employee row"); }
@@ -3785,27 +5386,105 @@
                 else if (action === "export-csv") exportMonthlyCSV();
             });
 
-            // Grid Cell Painting (Desktop Mouse + Mobile Touch)
+            // Live validation & preview listeners for Publish Version Guard, Staff Summary Scope & Quick Swap Modals
+            const fairnessYearSelEl = document.getElementById("fairnessYearSelect");
+            if (fairnessYearSelEl) {
+                fairnessYearSelEl.addEventListener("change", function () {
+                    fairnessScopeState.year = fairnessYearSelEl.value;
+                    fairnessScopeState.scope = "year";
+                    renderFairnessSummaryTable();
+                });
+            }
+            const fairnessFromSelEl = document.getElementById("fairnessRangeFromSelect");
+            const fairnessToSelEl = document.getElementById("fairnessRangeToSelect");
+            if (fairnessFromSelEl && fairnessToSelEl) {
+                fairnessFromSelEl.addEventListener("change", function () {
+                    fairnessScopeState.fromKey = fairnessFromSelEl.value;
+                    if (fairnessToSelEl.value < fairnessFromSelEl.value) {
+                        fairnessToSelEl.value = fairnessFromSelEl.value;
+                        fairnessScopeState.toKey = fairnessToSelEl.value;
+                    }
+                    fairnessScopeState.scope = "range";
+                    renderFairnessSummaryTable();
+                });
+                fairnessToSelEl.addEventListener("change", function () {
+                    fairnessScopeState.toKey = fairnessToSelEl.value;
+                    if (fairnessFromSelEl.value > fairnessToSelEl.value) {
+                        fairnessFromSelEl.value = fairnessToSelEl.value;
+                        fairnessScopeState.fromKey = fairnessFromSelEl.value;
+                    }
+                    fairnessScopeState.scope = "range";
+                    renderFairnessSummaryTable();
+                });
+            }
+
+            const pubVerInputEl = document.getElementById("publishVersionInput");
+            if (pubVerInputEl) {
+                pubVerInputEl.addEventListener("input", updatePublishModalValidation);
+                pubVerInputEl.addEventListener("keydown", function (e) {
+                    if (e.key === "Enter") {
+                        e.preventDefault();
+                        const confirmBtn = document.getElementById("confirmPublishBtn");
+                        if (confirmBtn && !confirmBtn.disabled) publishDraftToOfficial(pubVerInputEl.value.trim());
+                    }
+                });
+            }
+            ["swapEmp1Select", "swapEmp2Select", "swapDayFromSelect", "swapDayToSelect"].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.addEventListener("change", function () {
+                    if (id === "swapDayFromSelect") {
+                        const toEl = document.getElementById("swapDayToSelect");
+                        if (toEl && Number(toEl.value) < Number(el.value)) toEl.value = el.value;
+                    }
+                    updateQuickSwapPreview();
+                });
+            });
+
+            // Grid Cell Editing: Safe Mode (scroll-safe tap -> Quick Picker + Excel keyboard) & Paint Mode (drag brush)
             const unifiedWrapper = document.getElementById("unifiedRosterWrapper");
             if (unifiedWrapper) {
+                unifiedWrapper.addEventListener("click", function (e) {
+                    if (!canEditCurrentView() || state.arrangeStaffMode) return;
+                    if (state.editMode === "paint") return;
+                    const cell = e.target.closest("[data-cell]");
+                    if (!cell) return;
+                    e.stopPropagation();
+                    const empId = Number(cell.dataset.emp), dayNum = Number(cell.dataset.day);
+                    if (e.altKey) {
+                        toggleCellOverride(empId + "_" + dayNum, null);
+                        return;
+                    }
+                    openQuickCellPicker(empId, dayNum, cell);
+                });
+
                 unifiedWrapper.addEventListener("contextmenu", function (e) {
-                    if (!canEditCurrentView()) return;
+                    if (!canEditCurrentView() || state.arrangeStaffMode) return;
                     const cell = e.target.closest("[data-cell]");
                     if (!cell) return;
                     e.preventDefault();
+                    const empId = Number(cell.dataset.emp), dayNum = Number(cell.dataset.day);
+                    if (state.editMode !== "paint") {
+                        openQuickCellPicker(empId, dayNum, cell);
+                        return;
+                    }
                     pushUndoSnapshot();
                     pendingAuditChanges = [];
-                    if (applyPaintToCell(Number(cell.dataset.emp), Number(cell.dataset.day), "clear")) {
+                    if (applyPaintToCell(empId, dayNum, "clear")) {
                         const monthTag = formatMonthBadge(state.currentMonthKey);
-                        const detailMsg = `${monthTag} | ` + pendingAuditChanges.join(", ");
+                        const summary = pendingAuditChanges.join(", ");
                         pendingAuditChanges = [];
                         renderPreservingScroll();
-                        persistDraft(detailMsg);
+                        persistDraft(`${monthTag} | ${summary}`);
+                        showToast(summary, "info", { undoable: true });
+                    } else {
+                        undoStack.pop();
+                        updateUndoRedoButtons();
                     }
                 });
 
                 const startAdminGridPaint = (cell, altKey) => {
-                    if (!canEditCurrentView() || state.arrangeStaffMode || !cell) return false;
+                    if (!canEditCurrentView() || state.arrangeStaffMode || state.editMode !== "paint" || !cell) return false;
                     const empId = Number(cell.dataset.emp), dayNum = Number(cell.dataset.day);
                     if (altKey) { toggleCellOverride(empId + "_" + dayNum, null); return true; }
                     const monthRec = ensureMonthRecord(state.currentMonthKey);
@@ -3821,17 +5500,70 @@
                 };
 
                 const moveAdminGridPaint = (cell) => {
-                    if (!isPainting || !canEditCurrentView() || !cell) return;
+                    if (!isPainting || !canEditCurrentView() || state.editMode !== "paint" || !cell) return;
                     const empId = Number(cell.dataset.emp), dayNum = Number(cell.dataset.day), key = empId + ":" + dayNum;
                     if (paintVisited.has(key)) return;
                     paintVisited.add(key);
                     if (applyPaintToCell(empId, dayNum, paintOp)) renderPreservingScroll();
                 };
 
-                unifiedWrapper.addEventListener("mousedown", function (e) { if (e.button === 0) { const cell = e.target.closest("[data-cell]"); if (cell) startAdminGridPaint(cell, e.altKey); } });
-                unifiedWrapper.addEventListener("mouseover", function (e) { const cell = e.target.closest("[data-cell]"); if (cell) moveAdminGridPaint(cell); });
-                unifiedWrapper.addEventListener("touchstart", function (e) { if (canEditCurrentView() && e.touches.length === 1) { const cell = e.target.closest("[data-cell]"); if (cell && startAdminGridPaint(cell, false)) e.preventDefault(); } }, { passive: false });
-                unifiedWrapper.addEventListener("touchmove", function (e) { if (isPainting && e.touches.length === 1) { e.preventDefault(); const t = e.touches[0]; const targetEl = document.elementFromPoint(t.clientX, t.clientY); const cell = targetEl ? targetEl.closest("[data-cell]") : null; if (cell) moveAdminGridPaint(cell); } }, { passive: false });
+                unifiedWrapper.addEventListener("mousedown", function (e) {
+                    if (state.editMode === "paint" && e.button === 0) {
+                        const cell = e.target.closest("[data-cell]");
+                        if (cell) startAdminGridPaint(cell, e.altKey);
+                    }
+                });
+
+                // Zero-rerender Desktop Hover Crosshair (highlights Employee Name & Day Header)
+                let lastCrosshairEmp = null, lastCrosshairDay = null;
+                const clearGridCrosshair = () => {
+                    if (lastCrosshairEmp !== null) {
+                        unifiedWrapper.querySelectorAll(".crosshair-row-active").forEach(n => n.classList.remove("crosshair-row-active"));
+                        lastCrosshairEmp = null;
+                    }
+                    if (lastCrosshairDay !== null) {
+                        unifiedWrapper.querySelectorAll(".crosshair-col-active").forEach(n => n.classList.remove("crosshair-col-active"));
+                        lastCrosshairDay = null;
+                    }
+                };
+                const supportsHover = window.matchMedia && window.matchMedia("(hover: hover)").matches;
+
+                unifiedWrapper.addEventListener("mouseover", function (e) {
+                    const cell = e.target.closest("[data-cell]");
+                    if (state.editMode === "paint" && isPainting && cell) {
+                        moveAdminGridPaint(cell);
+                    }
+                    if (!supportsHover) return;
+                    if (!cell) { clearGridCrosshair(); return; }
+                    const empId = cell.dataset.emp, dayNum = cell.dataset.day;
+                    if (empId !== lastCrosshairEmp) {
+                        unifiedWrapper.querySelectorAll(".crosshair-row-active").forEach(n => n.classList.remove("crosshair-row-active"));
+                        const nameTd = unifiedWrapper.querySelector(`[data-emp-name-cell="${empId}"]`);
+                        if (nameTd) nameTd.classList.add("crosshair-row-active");
+                        lastCrosshairEmp = empId;
+                    }
+                    if (dayNum !== lastCrosshairDay) {
+                        unifiedWrapper.querySelectorAll(".crosshair-col-active").forEach(n => n.classList.remove("crosshair-col-active"));
+                        unifiedWrapper.querySelectorAll(`th[data-col-day="${dayNum}"]`).forEach(th => th.classList.add("crosshair-col-active"));
+                        lastCrosshairDay = dayNum;
+                    }
+                });
+                unifiedWrapper.addEventListener("mouseleave", clearGridCrosshair);
+                unifiedWrapper.addEventListener("touchstart", function (e) {
+                    if (state.editMode === "paint" && canEditCurrentView() && e.touches.length === 1) {
+                        const cell = e.target.closest("[data-cell]");
+                        if (cell && startAdminGridPaint(cell, false)) e.preventDefault();
+                    }
+                }, { passive: false });
+                unifiedWrapper.addEventListener("touchmove", function (e) {
+                    if (state.editMode === "paint" && isPainting && e.touches.length === 1) {
+                        e.preventDefault();
+                        const t = e.touches[0];
+                        const targetEl = document.elementFromPoint(t.clientX, t.clientY);
+                        const cell = targetEl ? targetEl.closest("[data-cell]") : null;
+                        if (cell) moveAdminGridPaint(cell);
+                    }
+                }, { passive: false });
             }
 
             const endAdminGridPaint = () => {
@@ -3845,6 +5577,10 @@
                             : pendingAuditChanges.slice(0, 6).join(", ") + ` (+${pendingAuditChanges.length - 6} more)`;
                         pendingAuditChanges = [];
                         persistDraft(`${monthTag} | ${summary}`);
+                        showToast(summary, "info", { undoable: true });
+                    } else {
+                        undoStack.pop();
+                        updateUndoRedoButtons();
                     }
                 }
             };
