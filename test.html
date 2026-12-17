@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-    <title>Monthly Shift Roster — OCC / THC HQ</title>
+    <title>[TEST PAGE] Monthly Shift Roster — OCC / THC HQ</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap" rel="stylesheet">
     <!-- Firebase Compat SDK v10.7.1 -->
@@ -290,6 +290,9 @@
                     </svg>
                 </div>
                 <h2 class="text-lg font-black text-slate-900">OCC / THC HQ</h2>
+                <div class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-rose-600 text-white shadow-xs">
+                    🧪 TEST PAGE
+                </div>
                 <p class="text-xs font-semibold text-slate-500">Monthly Shift Roster — Authorized Access Only</p>
             </div>
             <form id="firebaseLoginForm" class="space-y-3">
@@ -336,6 +339,9 @@
                     <div class="min-w-0">
                         <div class="flex items-center gap-2 flex-wrap">
                             <h1 id="topBarTitle" class="text-sm sm:text-lg font-extrabold text-slate-900 truncate">Monthly Shift Roster — OCC / THC HQ</h1>
+                            <span id="testPageHeaderBadge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black uppercase tracking-wider bg-rose-600 text-white shadow-2xs select-none">
+                                🧪 TEST PAGE
+                            </span>
                             <span id="cloudStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                                 <span id="cloudStatusDot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
                                 <span id="cloudStatusText">Connecting...</span>
@@ -414,7 +420,7 @@
         <main class="w-full px-2 sm:px-6 py-3.5 space-y-3.5 flex-1 flex flex-col items-center">
 
             <!-- Ultra-Slim Supervisor Command Bar (Option 3 Enhanced) -->
-            <section id="adminHeaderControls" class="hidden w-full max-w-[1660px] bg-white rounded-2xl border border-slate-200/90 shadow-xs px-2.5 sm:px-3.5 py-2 space-y-2 no-print transition-colors">
+            <section id="adminHeaderControls" class="hidden w-full max-w-[1660px] bg-white rounded-2xl border-2 border-rose-300 shadow-xs px-2.5 sm:px-3.5 py-2 space-y-2 no-print transition-colors">
                 <!-- Row 1: Essential Daily Actions -->
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
@@ -454,6 +460,11 @@
                             class="hidden px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-sky-600 hover:bg-sky-700 text-white shadow-2xs transition cursor-pointer">
                             ✓ Done Arranging Staff
                         </button>
+                    </div>
+
+                    <div id="testPageToolbarBanner" class="inline-flex items-center gap-1.5 px-4 py-1 rounded-xl text-xs sm:text-sm font-black uppercase tracking-wider bg-rose-50 text-rose-700 border-2 border-rose-400 shadow-2xs select-none">
+                        <span>🧪</span>
+                        <span>TEST PAGE</span>
                     </div>
 
                     <div class="flex items-center gap-1.5">
