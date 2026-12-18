@@ -139,13 +139,15 @@
         tr.emp-row-drag-over td { border-top: 3.5px solid #2563eb !important; }
 
         @media print {
-            .selected-edit-cell { outline: none !important; box-shadow: none !important; }
+            .selected-edit-cell, .alert-ring-cell, .synced-leave-cell { outline: none !important; box-shadow: none !important; }
             .paint-mode-active-card { box-shadow: none !important; }
             .draft-diff-cell::after { display: none !important; }
             .today-col-header, .today-col-cell { box-shadow: none !important; }
             .crosshair-row-active, .crosshair-col-active { filter: none !important; box-shadow: none !important; }
         }
-        #unifiedRosterWrapper.pdf-exporting .selected-edit-cell { outline: none !important; box-shadow: none !important; }
+        #unifiedRosterWrapper.pdf-exporting .selected-edit-cell,
+        #unifiedRosterWrapper.pdf-exporting .alert-ring-cell,
+        #unifiedRosterWrapper.pdf-exporting .synced-leave-cell { outline: none !important; box-shadow: none !important; }
         #unifiedRosterWrapper.pdf-exporting .draft-diff-cell::after { display: none !important; }
         #unifiedRosterWrapper.pdf-exporting .today-col-header,
         #unifiedRosterWrapper.pdf-exporting .today-col-cell { box-shadow: none !important; }
@@ -1271,6 +1273,7 @@
             let initialCloudLoaded = false;
             let undoStack = [], redoStack = [], isPainting = false, paintOp = "apply", paintVisited = new Set(), persistDimTimer = null;
             let pendingAuditChanges = [], pendingCellDeltas = [];
+            let isExportingPdf = false;
             let presenceSessionId = "", presenceHeartbeatTimer = null, presenceConnected = false, lastPresenceStateSig = "", presenceListenerAttached = false;
 
             function escapeHtml(str) { return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -2838,18 +2841,21 @@
                         const cursorCls = (editable && !monthRec.locked && !state.arrangeStaffMode) ? "cursor-pointer hover:brightness-95" : "cursor-default";
 
                         let badgeHtml = "";
-                        if (isSynced) badgeHtml += `<span class="absolute bottom-0.5 right-0.5 text-[7px] sm:text-[8px] font-black text-blue-700 leading-none pointer-events-none">⇄</span>`;
-                        if (hasAnyFlag) {
-                            badgeHtml += fl.overridden
-                                ? `<span class="absolute top-0.5 left-0.5 text-[7px] sm:text-[8px] font-black text-emerald-700 leading-none pointer-events-none">✔</span>`
-                                : `<span class="absolute top-0.5 left-0.5 text-[8px] sm:text-[9px] font-black text-rose-600 leading-none pointer-events-none">▲</span>`;
+                        if (!isExportingPdf) {
+                            if (isSynced) badgeHtml += `<span class="absolute bottom-0.5 right-0.5 text-[7px] sm:text-[8px] font-black text-blue-700 leading-none pointer-events-none no-print">⇄</span>`;
+                            if (hasAnyFlag) {
+                                badgeHtml += fl.overridden
+                                    ? `<span class="absolute top-0.5 left-0.5 text-[7px] sm:text-[8px] font-black text-emerald-700 leading-none pointer-events-none no-print">✔</span>`
+                                    : `<span class="absolute top-0.5 left-0.5 text-[8px] sm:text-[9px] font-black text-rose-600 leading-none pointer-events-none no-print">▲</span>`;
+                            }
                         }
                         const isSelectedCell = Boolean(
+                            !isExportingPdf &&
                             editable && !monthRec.locked && !state.arrangeStaffMode &&
                             state.editMode !== "paint" && state.selectedCell &&
                             state.selectedCell.empId === emp.id && state.selectedCell.dayNum === dObj.day
                         );
-                        const extraCellClasses = [
+                        const extraCellClasses = isExportingPdf ? "" : [
                             isSynced ? "synced-leave-cell" : "",
                             hasActiveAlert ? "alert-ring-cell" : "",
                             isDraftDiff ? "draft-diff-cell" : "",
@@ -3921,7 +3927,8 @@
                 const prevWidth = wrapper.style.width;
 
                 try {
-                    // Render clean read-only table so rowspan & borders align with zero gaps
+                    // Render clean read-only table so rowspan & borders align with zero gaps and zero overlay marks
+                    isExportingPdf = true;
                     state.showPrevWeek = false;
                     state.viewingDraft = false;
                     const pdfMonthRec = (state.viewingArchive && state.viewingArchive.monthRecord)
@@ -4002,6 +4009,7 @@
                     if (scrollContainer) scrollContainer.style.overflow = prevOverflow;
                     if (outerCard) outerCard.style.overflow = prevCardOverflow;
                     wrapper.style.width = prevWidth;
+                    isExportingPdf = false;
                     state.showPrevWeek = prevShowPrevWeek;
                     state.viewingDraft = prevViewingDraft;
                     renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey));
@@ -4027,6 +4035,7 @@
                     pdf.save(`HQ_Roster_${state.currentMonthKey}.pdf`);
                     showToast("High-Res PDF downloaded successfully!", "success");
                 } catch (err) {
+                    isExportingPdf = false;
                     if (scrollContainer) scrollContainer.style.overflow = prevOverflow;
                     if (outerCard) outerCard.style.overflow = prevCardOverflow;
                     wrapper.style.width = prevWidth;
