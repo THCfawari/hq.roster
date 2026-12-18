@@ -139,13 +139,15 @@
         tr.emp-row-drag-over td { border-top: 3.5px solid #2563eb !important; }
 
         @media print {
-            .selected-edit-cell { outline: none !important; box-shadow: none !important; }
+            .selected-edit-cell, .alert-ring-cell, .synced-leave-cell { outline: none !important; box-shadow: none !important; }
             .paint-mode-active-card { box-shadow: none !important; }
             .draft-diff-cell::after { display: none !important; }
             .today-col-header, .today-col-cell { box-shadow: none !important; }
             .crosshair-row-active, .crosshair-col-active { filter: none !important; box-shadow: none !important; }
         }
-        #unifiedRosterWrapper.pdf-exporting .selected-edit-cell { outline: none !important; box-shadow: none !important; }
+        #unifiedRosterWrapper.pdf-exporting .selected-edit-cell,
+        #unifiedRosterWrapper.pdf-exporting .alert-ring-cell,
+        #unifiedRosterWrapper.pdf-exporting .synced-leave-cell { outline: none !important; box-shadow: none !important; }
         #unifiedRosterWrapper.pdf-exporting .draft-diff-cell::after { display: none !important; }
         #unifiedRosterWrapper.pdf-exporting .today-col-header,
         #unifiedRosterWrapper.pdf-exporting .today-col-cell { box-shadow: none !important; }
@@ -224,7 +226,7 @@
             -webkit-text-fill-color: #000000 !important;
         }
 
-        /* إخفاء الأزرار الزائدة وأيقونات القلم أثناء الطباعة و الـ PDF */
+        /* إخفاء الأزرار الزائدة وأيقونات القلم وشارات الأدوار أثناء الطباعة و الـ PDF */
         @media print {
             .no-print,
             #loginGateOverlay,
@@ -233,6 +235,9 @@
             #unifiedRosterWrapper [data-action="open-add-counter-modal"] {
                 display: none !important;
             }
+        }
+        #unifiedRosterWrapper.pdf-exporting .no-print {
+            display: none !important;
         }
 
         /* توسيط مثالي لجميع الخلايا والنصوص والحروف والأرقام في الـ PDF بدون أي قص */
@@ -687,6 +692,14 @@
                 <input type="hidden" id="editEmpId">
                 <div><label class="block font-bold text-slate-700 mb-1">Employee Display Name</label><input type="text" id="editEmpNameInput" required maxlength="36" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-bold"></div>
                 <div><label class="block font-bold text-slate-700 mb-1">Login Username</label><input type="text" id="editEmpUsernameInput" maxlength="32" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-bold"></div>
+                <div>
+                    <label for="editEmpRoleSelect" class="block font-bold text-slate-700 mb-1">Staff Role (الدور الوظيفي)</label>
+                    <select id="editEmpRoleSelect" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600">
+                        <option value="dispatcher">Dispatcher (A / B / C)</option>
+                        <option value="senior">Senior Dispatcher (A / B / C — covers B &amp; C)</option>
+                        <option value="supervisor">Supervisor (A &amp; B only — no C, covers B)</option>
+                    </select>
+                </div>
                 <div class="flex items-center gap-2 pt-1">
                     <button type="button" data-action="move-emp-up" class="flex-1 py-2 px-3 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-700">↑ Move Up</button>
                     <button type="button" data-action="move-emp-down" class="flex-1 py-2 px-3 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-700">↓ Move Down</button>
@@ -804,9 +817,10 @@
     <div id="rulesAlertsModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
         <div class="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 shadow-xl border border-slate-200 space-y-4">
             <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 class="text-base font-extrabold text-slate-900">⚠️ Fatigue &amp; Conflict Rules</h3>
+                <h3 class="text-base font-extrabold text-slate-900">⚠️ Rules, Role Coverage &amp; Alerts</h3>
                 <button type="button" data-action="close-modal" data-modal="rulesAlertsModal" class="px-2 py-1 rounded-lg hover:bg-slate-100 text-slate-500 font-bold text-xs">✕</button>
             </div>
+            <div id="roleRulesSummaryBox" class="p-3 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-1.5 text-xs"></div>
             <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
                 <strong class="block text-slate-800">Non-Coincidence Rule:</strong>
                 <div class="flex items-center gap-2 flex-wrap">
@@ -887,9 +901,15 @@
                 </div>
             </div>
 
-            <div class="px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200 text-[11px] font-bold text-indigo-900 flex flex-wrap items-center justify-between gap-1.5">
-                <span>Rotation: <strong>A → C → B → A</strong> (repeat block if needed) · Rest: <strong>2 Days</strong></span>
-                <span>Max Work: <strong>≤ 5 Consecutive Days</strong> · Staff/Shift: <strong>A ≤ 5 (Never 6)</strong> · <strong>B/C ≤ 6</strong></span>
+            <div class="px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200 text-[11px] font-bold text-indigo-900 space-y-1">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                    <span>Rotation: <strong>A → C → B → A</strong> (repeat block if needed) · Rest: <strong>2 Days</strong></span>
+                    <span>Max Work: <strong>≤ 5 Consecutive Days</strong> · Staff/Shift: <strong>A ≤ 5</strong> · <strong>B/C ≤ 6</strong></span>
+                </div>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] text-indigo-800 pt-0.5 border-t border-indigo-200/70">
+                    <span>🛡️ <strong>Supervisors:</strong> A &amp; B only (No C, ≥1 on B Sun–Thu; Fri–Sat covered by D)</span>
+                    <span>⭐ <strong>Senior Dispatchers:</strong> A/B/C (≥1 on B &amp; ≥1 on C daily)</span>
+                </div>
             </div>
 
             <div class="space-y-2">
@@ -941,14 +961,17 @@
             </div>
 
             <div class="space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                    <span class="font-extrabold text-slate-800">Select Staff for Auto-Gen (Uncheck Supervisors / Manual Staff)</span>
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="font-extrabold text-slate-800">Staff Pool &amp; Roles</span>
+                        <span id="autoGenRoleCountsBadge" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200"></span>
+                    </div>
                     <div class="flex items-center gap-1.5">
                         <button type="button" data-action="autogen-select-all" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 cursor-pointer">All</button>
                         <button type="button" data-action="autogen-none" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 cursor-pointer">None</button>
                     </div>
                 </div>
-                <div id="autoGenStaffListContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto p-2 rounded-xl border border-slate-200 bg-slate-50/60"></div>
+                <div id="autoGenStaffListContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto p-2 rounded-xl border border-slate-200 bg-slate-50/60"></div>
             </div>
 
             <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
@@ -1178,9 +1201,31 @@
                 { code: "CD", label: "Compensation Day", color: "#475569", textColor: "#ffffff", pattern: "solid",   core: false }
             ];
 
+            const EMPLOYEE_ROLE_META = {
+                supervisor: { label: "Supervisor", short: "SUP", badgeCls: "bg-amber-100 text-amber-900 border-amber-300" },
+                senior:     { label: "Senior Dispatcher", short: "SR", badgeCls: "bg-indigo-100 text-indigo-800 border-indigo-300" },
+                dispatcher: { label: "Dispatcher", short: "DSP", badgeCls: "bg-slate-100 text-slate-600 border-slate-200" }
+            };
+
+            function normalizeEmployeeRole(rawRole, empObj) {
+                const r = String(rawRole || "").trim().toLowerCase();
+                if (r === "supervisor" || r === "sup") return "supervisor";
+                if (r === "senior" || r === "sr" || r === "senior_dispatcher" || r === "senior dispatcher") return "senior";
+                if (r === "dispatcher" || r === "dsp") return "dispatcher";
+                if (empObj && empObj.username && ADMIN_SUPERVISORS.includes(String(empObj.username).trim().toLowerCase())) {
+                    return "supervisor";
+                }
+                return "dispatcher";
+            }
+
+            function getEmployeeRoleMeta(empObj) {
+                const r = normalizeEmployeeRole(empObj && empObj.role, empObj);
+                return { role: r, ...(EMPLOYEE_ROLE_META[r] || EMPLOYEE_ROLE_META.dispatcher) };
+            }
+
             function createDefaultEmployees(count) {
                 const list = [];
-                for (let i = 1; i <= count; i++) list.push({ id: i, name: "Employee " + i, username: "" });
+                for (let i = 1; i <= count; i++) list.push({ id: i, name: "Employee " + i, username: "", role: "dispatcher" });
                 return list;
             }
 
@@ -1213,6 +1258,7 @@
             let initialCloudLoaded = false;
             let undoStack = [], redoStack = [], isPainting = false, paintOp = "apply", paintVisited = new Set(), persistDimTimer = null;
             let pendingAuditChanges = [], pendingCellDeltas = [];
+            let isExportingPdf = false;
             let presenceSessionId = "", presenceHeartbeatTimer = null, presenceConnected = false, lastPresenceStateSig = "", presenceListenerAttached = false;
 
             function escapeHtml(str) { return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -1393,13 +1439,15 @@
                 if (Array.isArray(data.employees) && data.employees.length > 0) {
                     state.employees = data.employees.map((emp, idx) => {
                         if (typeof emp === "string") {
-                            return { id: idx + 1, name: emp.trim() || ("Employee " + (idx + 1)), username: "" };
+                            return { id: idx + 1, name: emp.trim() || ("Employee " + (idx + 1)), username: "", role: "dispatcher" };
                         }
                         const resolvedName = (emp.name || emp.fullName || emp.employeeName || "").toString().trim();
+                        const resolvedUsername = emp.username ? String(emp.username).trim().toLowerCase() : "";
                         return {
                             id: Number(emp.id) || (idx + 1),
                             name: resolvedName || ("Employee " + (idx + 1)),
-                            username: emp.username ? String(emp.username).trim().toLowerCase() : ""
+                            username: resolvedUsername,
+                            role: normalizeEmployeeRole(emp.role, { username: resolvedUsername })
                         };
                     });
                 }
@@ -1458,7 +1506,7 @@
                 return {
                     departmentTitle: state.departmentTitle,
                     dimensions: state.dimensions,
-                    employees: state.employees.map(emp => ({ id: emp.id, name: emp.name, username: emp.username || "" })),
+                    employees: state.employees.map(emp => ({ id: emp.id, name: emp.name, username: emp.username || "", role: normalizeEmployeeRole(emp.role, emp) })),
                     codes: state.codes.map(c => ({ code: c.code, label: c.label, color: c.color, textColor: resolveCodeTextColor(c), pattern: c.pattern || "solid", core: CORE_COUNTER_CODES.includes(c.code) })),
                     separationRules: state.separationRules || [],
                     autoGenSettings: state.autoGenSettings || { minA: 2, maxA: "", minB: 2, maxB: "", minC: 1, maxC: "", cycleMode: "balanced" },
@@ -2065,7 +2113,7 @@
 
                 const alerts = [], flags = {};
                 const ensureFlag = (ck) => {
-                    if (!flags[ck]) flags[ck] = { fatigue: false, conflict: false, overridden: false, reasons: [] };
+                    if (!flags[ck]) flags[ck] = { fatigue: false, conflict: false, roleViolation: false, overridden: false, reasons: [] };
                     return flags[ck];
                 };
 
@@ -2112,6 +2160,59 @@
                         }
                     });
                 });
+
+                // 3. Role Coverage Rules (Supervisors: A & B only, >=1 on B daily; Senior Dispatchers: >=1 on B and >=1 on C daily)
+                const supEmps = state.employees.filter(e => normalizeEmployeeRole(e.role, e) === "supervisor");
+                const srEmps = state.employees.filter(e => normalizeEmployeeRole(e.role, e) === "senior");
+                if (supEmps.length > 0 || srEmps.length > 0) {
+                    daysList.forEach(dObj => {
+                        const d = dObj.day;
+                        const dKey = String(d);
+                        let dayHasAnyShift = false;
+                        for (let i = 0; i < state.employees.length; i++) {
+                            const row = monthRec.assignments && monthRec.assignments[String(state.employees[i].id)];
+                            const code = row ? String(row[dKey] || "").trim().toUpperCase() : "";
+                            if (code === "A" || code === "B" || code === "C" || code === "D") {
+                                dayHasAnyShift = true;
+                                break;
+                            }
+                        }
+
+                        if (supEmps.length > 0 && !dObj.isWeekend && dayHasAnyShift) {
+                            let supBCount = 0;
+                            supEmps.forEach(emp => {
+                                const row = (monthRec.assignments && monthRec.assignments[String(emp.id)]) || {};
+                                const code = String(row[dKey] || "").trim().toUpperCase();
+                                if (code === "B") supBCount++;
+                            });
+                            if (supBCount === 0) {
+                                const ck = "role_sup_B_" + d;
+                                const ov = Boolean(monthRec.overrides && monthRec.overrides[ck]);
+                                alerts.push({ type: "role-sup", ck1: ck, ck2: null, text: `Day ${d}: No Supervisor covering Shift B (min 1 required Sun–Thu)`, overridden: ov });
+                            }
+                        }
+
+                        if (srEmps.length > 0 && dayHasAnyShift) {
+                            let srBCount = 0, srCCount = 0;
+                            srEmps.forEach(emp => {
+                                const row = (monthRec.assignments && monthRec.assignments[String(emp.id)]) || {};
+                                const code = String(row[dKey] || "").trim().toUpperCase();
+                                if (code === "B") srBCount++;
+                                else if (code === "C") srCCount++;
+                            });
+                            if (srBCount === 0) {
+                                const ck = "role_sr_B_" + d;
+                                const ov = Boolean(monthRec.overrides && monthRec.overrides[ck]);
+                                alerts.push({ type: "role-sr", ck1: ck, ck2: null, text: `Day ${d}: No Senior Dispatcher covering Shift B (min 1 required)`, overridden: ov });
+                            }
+                            if (srCCount === 0) {
+                                const ck = "role_sr_C_" + d;
+                                const ov = Boolean(monthRec.overrides && monthRec.overrides[ck]);
+                                alerts.push({ type: "role-sr", ck1: ck, ck2: null, text: `Day ${d}: No Senior Dispatcher covering Shift C (min 1 required)`, overridden: ov });
+                            }
+                        }
+                    });
+                }
 
                 return { alerts, flags };
             }
@@ -2679,15 +2780,19 @@
                     const empHover = editable ? "cursor-pointer hover:bg-sky-50" : "";
                     const dragAttrs = (editable && state.arrangeStaffMode) ? `draggable="true"` : "";
                     const dragHandle = (editable && state.arrangeStaffMode) ? `<span class="text-sky-600 font-black cursor-grab mr-1 shrink-0 no-print">☰</span>` : "";
+                    const roleMeta = getEmployeeRoleMeta(emp);
+                    const roleBadgeHtml = (editable && roleMeta.role !== "dispatcher")
+                        ? `<span class="px-1 py-0.2 rounded text-[8.5px] font-black border shrink-0 leading-tight no-print ${roleMeta.badgeCls}" title="${escapeHtml(roleMeta.label)}">${roleMeta.short}</span>`
+                        : "";
 
                     html += `<tr class="emp-roster-row" data-emp-row-id="${emp.id}" ${dragAttrs}>`;
                     html += `
                         <td ${empEditAttr} data-emp-name-cell="${emp.id}" style="${empStickyStyle} height: ${rowH}px; background-color: #ffffff; border-right: ${BOLD_BORDER};"
-                            class="sticky-emp-col px-1.5 sm:px-2.5 text-left text-[11px] sm:text-xs font-extrabold text-slate-900 transition-colors ${empHover}" title="${escapeHtml(emp.name)}">
+                            class="sticky-emp-col px-1.5 sm:px-2.5 text-left text-[11px] sm:text-xs font-extrabold text-slate-900 transition-colors ${empHover}" title="${escapeHtml(emp.name)} (${escapeHtml(roleMeta.label)})">
                             <div class="flex items-center justify-between gap-1 w-full">
                                 ${dragHandle}
                                 <span class="emp-name-text">${escapeHtml(emp.name)}</span>
-                                ${editable ? `<span class="text-[10px] text-slate-400 font-bold shrink-0 no-print">✎</span>` : ""}
+                                ${editable ? `<span class="flex items-center gap-1 shrink-0 no-print">${roleBadgeHtml}<span class="text-[10px] text-slate-400 font-bold shrink-0 no-print">✎</span></span>` : ""}
                             </div>
                         </td>
                     `;
@@ -2713,7 +2818,7 @@
                         const ck = emp.id + "_" + dObj.day;
                         const isSynced = Boolean(monthRec.syncedLeaves[ck] && codeStr === "V");
                         const fl = flags[ck];
-                        const hasAnyFlag = Boolean(fl && (fl.fatigue || fl.conflict || fl.streak));
+                        const hasAnyFlag = Boolean(fl && (fl.fatigue || fl.conflict || fl.streak || fl.roleViolation));
                         const hasActiveAlert = Boolean(hasAnyFlag && !fl.overridden);
                         const diffItem = diffMapByCk.get(ck) || null;
                         const isDraftDiff = Boolean(diffItem);
@@ -2721,18 +2826,21 @@
                         const cursorCls = (editable && !monthRec.locked && !state.arrangeStaffMode) ? "cursor-pointer hover:brightness-95" : "cursor-default";
 
                         let badgeHtml = "";
-                        if (isSynced) badgeHtml += `<span class="absolute bottom-0.5 right-0.5 text-[7px] sm:text-[8px] font-black text-blue-700 leading-none pointer-events-none">⇄</span>`;
-                        if (hasAnyFlag) {
-                            badgeHtml += fl.overridden
-                                ? `<span class="absolute top-0.5 left-0.5 text-[7px] sm:text-[8px] font-black text-emerald-700 leading-none pointer-events-none">✔</span>`
-                                : `<span class="absolute top-0.5 left-0.5 text-[8px] sm:text-[9px] font-black text-rose-600 leading-none pointer-events-none">▲</span>`;
+                        if (!isExportingPdf) {
+                            if (isSynced) badgeHtml += `<span class="absolute bottom-0.5 right-0.5 text-[7px] sm:text-[8px] font-black text-blue-700 leading-none pointer-events-none no-print">⇄</span>`;
+                            if (hasAnyFlag) {
+                                badgeHtml += fl.overridden
+                                    ? `<span class="absolute top-0.5 left-0.5 text-[7px] sm:text-[8px] font-black text-emerald-700 leading-none pointer-events-none no-print">✔</span>`
+                                    : `<span class="absolute top-0.5 left-0.5 text-[8px] sm:text-[9px] font-black text-rose-600 leading-none pointer-events-none no-print">▲</span>`;
+                            }
                         }
                         const isSelectedCell = Boolean(
+                            !isExportingPdf &&
                             editable && !monthRec.locked && !state.arrangeStaffMode &&
                             state.editMode !== "paint" && state.selectedCell &&
                             state.selectedCell.empId === emp.id && state.selectedCell.dayNum === dObj.day
                         );
-                        const extraCellClasses = [
+                        const extraCellClasses = isExportingPdf ? "" : [
                             isSynced ? "synced-leave-cell" : "",
                             hasActiveAlert ? "alert-ring-cell" : "",
                             isDraftDiff ? "draft-diff-cell" : "",
@@ -3102,6 +3210,25 @@
             }
 
             function renderRulesModalContent() {
+                const roleSummaryEl = document.getElementById("roleRulesSummaryBox");
+                if (roleSummaryEl) {
+                    const supCnt = state.employees.filter(e => normalizeEmployeeRole(e.role, e) === "supervisor").length;
+                    const srCnt = state.employees.filter(e => normalizeEmployeeRole(e.role, e) === "senior").length;
+                    const dspCnt = state.employees.length - supCnt - srCnt;
+                    roleSummaryEl.innerHTML = `
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <strong class="text-indigo-950">🛡️ Role Coverage Rules (Daily)</strong>
+                            <span class="text-[10.5px] font-extrabold text-indigo-800">SUP: ${supCnt} · SR: ${srCnt} · DSP: ${dspCnt}</span>
+                        </div>
+                        <ul class="space-y-0.5 text-[11px] font-semibold text-indigo-900 list-disc list-inside">
+                            <li><strong>Supervisors (${supCnt}):</strong> Auto-Gen assigns <strong>A &amp; B only</strong> (never C); alerts check min <strong>1 on B</strong> (Sun–Thu; Fri–Sat covered by <strong>D</strong>).</li>
+                            <li><strong>Senior Dispatchers (${srCnt}):</strong> Rotate A/B/C, minimum <strong>1 on B</strong> &amp; <strong>1 on C</strong> daily.</li>
+                            <li><strong>Dispatchers (${dspCnt}):</strong> Distributed across A/B/C shifts.</li>
+                        </ul>
+                        ${(supCnt === 0 && srCnt === 0) ? `<p class="text-[10.5px] font-bold text-amber-800 bg-amber-50 px-2 py-1 rounded-lg border border-amber-200">Assign staff roles via employee name (✎) or inside Auto-Gen to activate role coverage checks.</p>` : ""}
+                    `;
+                }
+
                 const sel1 = document.getElementById("ruleEmp1Select"), sel2 = document.getElementById("ruleEmp2Select");
                 const empOpts = state.employees.map(e => `<option value="${e.id}">${escapeHtml(e.name)}</option>`).join("");
                 sel1.innerHTML = empOpts; sel2.innerHTML = empOpts;
@@ -3120,7 +3247,9 @@
                 const { alerts } = analyzeRosterAlerts(monthRec, daysList);
                 const badgeMap = {
                     fatigue: { label: "C→A", cls: "bg-amber-100 text-amber-900 border-amber-300" },
-                    conflict: { label: "CONFLICT", cls: "bg-purple-100 text-purple-900 border-purple-300" }
+                    conflict: { label: "CONFLICT", cls: "bg-purple-100 text-purple-900 border-purple-300" },
+                    "role-sup": { label: "SUP B", cls: "bg-amber-100 text-amber-900 border-amber-300" },
+                    "role-sr": { label: "SENIOR", cls: "bg-indigo-100 text-indigo-800 border-indigo-300" }
                 };
                 document.getElementById("activeAlertsListContainer").innerHTML = alerts.map(a => {
                     const b = badgeMap[a.type] || { label: "ALERT", cls: "bg-amber-100 text-amber-900 border-amber-300" };
@@ -3133,7 +3262,7 @@
                             ${editable ? `<button type="button" data-action="toggle-alert-override" data-ck1="${escapeHtml(a.ck1)}" data-ck2="${escapeHtml(a.ck2 || "")}" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 font-extrabold text-slate-800 shrink-0 cursor-pointer">${a.overridden ? "Revoke" : "Override"}</button>` : ""}
                         </div>
                     `;
-                }).join("") || `<p class="text-emerald-700 font-bold">✅ All clear! No active C→A fatigue or conflict alerts this month.</p>`;
+                }).join("") || `<p class="text-emerald-700 font-bold">✅ All clear! No active fatigue, conflict, or role coverage alerts this month.</p>`;
             }
 
             // Staff Summary Modal (Single Month, Full Year, All Scheduled Months, Custom Range)
@@ -3783,7 +3912,8 @@
                 const prevWidth = wrapper.style.width;
 
                 try {
-                    // Render clean read-only table so rowspan & borders align with zero gaps
+                    // Render clean read-only table so rowspan & borders align with zero gaps and zero overlay marks
+                    isExportingPdf = true;
                     state.showPrevWeek = false;
                     state.viewingDraft = false;
                     const pdfMonthRec = (state.viewingArchive && state.viewingArchive.monthRecord)
@@ -3864,6 +3994,7 @@
                     if (scrollContainer) scrollContainer.style.overflow = prevOverflow;
                     if (outerCard) outerCard.style.overflow = prevCardOverflow;
                     wrapper.style.width = prevWidth;
+                    isExportingPdf = false;
                     state.showPrevWeek = prevShowPrevWeek;
                     state.viewingDraft = prevViewingDraft;
                     renderUnifiedRosterTable(ensureMonthRecord(state.currentMonthKey));
@@ -3889,6 +4020,7 @@
                     pdf.save(`HQ_Roster_${state.currentMonthKey}.pdf`);
                     showToast("High-Res PDF downloaded successfully!", "success");
                 } catch (err) {
+                    isExportingPdf = false;
                     if (scrollContainer) scrollContainer.style.overflow = prevOverflow;
                     if (outerCard) outerCard.style.overflow = prevCardOverflow;
                     wrapper.style.width = prevWidth;
@@ -3948,7 +4080,21 @@
             }
 
             const ROTATION_ORDER_ACBA = ["A", "C", "B"];
+            const SUP_ROTATION_ORDER = ["A", "B"];
             const LOCKED_STATUS_CODES = ["V", "S", "T", "O", "MT", "E", "CD"];
+
+            function getRotationOrderForRole(empRole) {
+                return empRole === "supervisor" ? SUP_ROTATION_ORDER : ROTATION_ORDER_ACBA;
+            }
+
+            function updateAutoGenRoleCountsBadge() {
+                const badge = document.getElementById("autoGenRoleCountsBadge");
+                if (!badge) return;
+                const supCnt = state.employees.filter(e => normalizeEmployeeRole(e.role, e) === "supervisor").length;
+                const srCnt = state.employees.filter(e => normalizeEmployeeRole(e.role, e) === "senior").length;
+                const dspCnt = state.employees.length - supCnt - srCnt;
+                badge.textContent = `SUP: ${supCnt} · SR: ${srCnt} · DSP: ${dspCnt}`;
+            }
 
             function openAutoGenModal() {
                 const container = document.getElementById("autoGenStaffListContainer");
@@ -3964,28 +4110,32 @@
                 setVal("autoGenMaxC", ag.maxC);
                 setVal("autoGenCycleSelect", resolvedMode);
                 container.innerHTML = state.employees.map(emp => {
-                    const isSupName = ADMIN_SUPERVISORS.some(s =>
-                        (emp.username && emp.username.toLowerCase() === s) ||
-                        emp.name.toLowerCase().includes(s)
-                    );
-                    const checkedAttr = isSupName ? "" : "checked";
+                    const roleMeta = getEmployeeRoleMeta(emp);
+                    const r = roleMeta.role;
                     return `
-                        <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 cursor-pointer hover:bg-indigo-50/40">
-                            <span class="flex items-center gap-2 min-w-0">
-                                <input type="checkbox" class="autogen-emp-checkbox w-3.5 h-3.5 accent-indigo-600" value="${emp.id}" ${checkedAttr}>
+                        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50/40">
+                            <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                                <input type="checkbox" class="autogen-emp-checkbox w-3.5 h-3.5 accent-indigo-600 shrink-0" value="${emp.id}" checked>
                                 <span class="font-bold text-slate-800 truncate">${escapeHtml(emp.name)}</span>
-                            </span>
-                            <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded ${isSupName ? "bg-amber-100 text-amber-800" : "bg-indigo-50 text-indigo-700"}">${isSupName ? "Manual" : "Auto"}</span>
-                        </label>
+                            </label>
+                            <select class="autogen-emp-role-select text-[10px] font-extrabold px-1.5 py-0.5 rounded border cursor-pointer shrink-0 ${roleMeta.badgeCls}" data-emp-id="${emp.id}" title="Change staff role">
+                                <option value="dispatcher" ${r === "dispatcher" ? "selected" : ""}>DSP</option>
+                                <option value="senior" ${r === "senior" ? "selected" : ""}>SR</option>
+                                <option value="supervisor" ${r === "supervisor" ? "selected" : ""}>SUP</option>
+                            </select>
+                        </div>
                     `;
                 }).join("");
+                updateAutoGenRoleCountsBadge();
                 openModal("autoGenModal");
             }
 
-            function getNextRotationShift(prevShift) {
+            function getNextRotationShift(prevShift, empRole) {
+                const rotOrder = getRotationOrderForRole(empRole);
                 if (!prevShift) return "A";
-                const idx = ROTATION_ORDER_ACBA.indexOf(String(prevShift).toUpperCase());
-                return idx === -1 ? "A" : ROTATION_ORDER_ACBA[(idx + 1) % ROTATION_ORDER_ACBA.length];
+                const idx = rotOrder.indexOf(String(prevShift).toUpperCase());
+                if (idx === -1) return (empRole === "supervisor" && String(prevShift).toUpperCase() === "C") ? "B" : "A";
+                return rotOrder[(idx + 1) % rotOrder.length];
             }
 
             // Per-shift block length bounds (STRICT HARD CAP: <= 5 consecutive work days for ALL shifts!):
@@ -4002,17 +4152,20 @@
                 return { min: 4, max: 5, allowed: [4, 5], defaultLen: 5 };
             }
 
-            function inspectPreviousMonthState(empIdStr, prevRec, prevDaysCount, cycleMode) {
+            function inspectPreviousMonthState(empIdStr, prevRec, prevDaysCount, cycleMode, empRole) {
+                const rotOrder = getRotationOrderForRole(empRole);
+                const rotLen = rotOrder.length;
+                const isSup = empRole === "supervisor";
                 const prevAssign = (prevRec && prevRec.assignments && prevRec.assignments[empIdStr]) || {};
                 if (prevDaysCount <= 0 || Object.keys(prevAssign).length === 0) {
                     return { hasHistory: false, initOptions: [] };
                 }
 
-                // Helper: scan backwards from a given day to find the last A/B/C rotation shift
+                // Helper: scan backwards from a given day to find the last valid rotation shift for this role
                 const findLastRotationShift = (fromDay) => {
                     for (let d = fromDay; d >= 1; d--) {
                         const c = String(prevAssign[String(d)] || "").trim().toUpperCase();
-                        if (ROTATION_ORDER_ACBA.includes(c)) return c;
+                        if (rotOrder.includes(c)) return c;
                     }
                     return null;
                 };
@@ -4027,23 +4180,33 @@
                         if (c && !LEAVE_OFF_CODES_SET.has(c)) streak++;
                         else break;
                     }
-                    const rotShift = ROTATION_ORDER_ACBA.includes(lastCode) ? lastCode : (findLastRotationShift(prevDaysCount) || "A");
-                    const rotIdx = ROTATION_ORDER_ACBA.indexOf(rotShift);
-                    const nextIdx = (rotIdx + 1) % 3;
+                    // If a Supervisor ended prev month on forbidden C, force rest then start B (avoids C->A fatigue too!)
+                    if (isSup && lastCode === "C") {
+                        return {
+                            hasHistory: true,
+                            initOptions: [
+                                { initMode: 1, initShiftIdx: 1, initRem: 2, prevCarryLen: 0, isRepeat: false }
+                            ]
+                        };
+                    }
+                    const rotShift = rotOrder.includes(lastCode) ? lastCode : (findLastRotationShift(prevDaysCount) || "A");
+                    const rotIdx = rotOrder.indexOf(rotShift);
+                    const nextIdx = (rotIdx + 1) % rotLen;
+                    const safeAltIdx = (rotLen === 3 && rotShift !== "C") ? (rotIdx + 2) % 3 : -1;
                     const bounds = getShiftBlockBounds(rotShift, cycleMode);
                     const hardMax = Math.min(bounds.max, MAX_CONSECUTIVE_WORK_DAYS);
 
                     const initOptions = [];
                     if (streak >= hardMax) {
                         // Reached or exceeded max 5 consecutive days -> MUST take 2-day REST
-                        // Preferred: rotate to nextIdx (A->C->B->A); optional: repeat same shift if work needs it
                         initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0, isRepeat: false });
                         initOptions.push({ initMode: 1, initShiftIdx: rotIdx, initRem: 2, prevCarryLen: 0, isRepeat: true });
+                        if (safeAltIdx !== -1) initOptions.push({ initMode: 1, initShiftIdx: safeAltIdx, initRem: 2, prevCarryLen: 0, isRepeat: true });
                     } else {
                         if (streak >= bounds.min) {
-                            // Already met min length -> may finish block cleanly and start 2-day REST
                             initOptions.push({ initMode: 1, initShiftIdx: nextIdx, initRem: 2, prevCarryLen: 0, isRepeat: false });
                             initOptions.push({ initMode: 1, initShiftIdx: rotIdx, initRem: 2, prevCarryLen: 0, isRepeat: true });
+                            if (safeAltIdx !== -1) initOptions.push({ initMode: 1, initShiftIdx: safeAltIdx, initRem: 2, prevCarryLen: 0, isRepeat: true });
                         }
                         bounds.allowed.forEach(targetLen => {
                             if (targetLen > streak && targetLen <= hardMax) {
@@ -4072,12 +4235,12 @@
                         else break;
                     }
                     const lastRotShift = findLastRotationShift(prevDaysCount - restStreak);
-                    const nextSh = lastRotShift ? getNextRotationShift(lastRotShift) : "A";
-                    const nextIdx = ROTATION_ORDER_ACBA.indexOf(nextSh);
-                    const rotIdx = lastRotShift ? ROTATION_ORDER_ACBA.indexOf(lastRotShift) : -1;
+                    const nextSh = lastRotShift ? getNextRotationShift(lastRotShift, empRole) : "A";
+                    const nextIdx = rotOrder.indexOf(nextSh);
+                    const rotIdx = lastRotShift ? rotOrder.indexOf(lastRotShift) : -1;
+                    const safeAltIdx = (rotLen === 3 && rotIdx !== -1 && lastRotShift !== "C") ? (rotIdx + 2) % 3 : -1;
 
                     if (restStreak >= 2) {
-                        // Completed 2+ rest days -> start a full next rotation shift block (or optional repeat) on Day 1
                         const nextBounds = getShiftBlockBounds(nextSh, cycleMode);
                         const initOptions = nextBounds.allowed.map(len => ({
                             initMode: 0,
@@ -4098,25 +4261,38 @@
                                 });
                             });
                         }
+                        if (safeAltIdx !== -1) {
+                            const altBounds = getShiftBlockBounds(rotOrder[safeAltIdx], cycleMode);
+                            altBounds.allowed.forEach(len => {
+                                initOptions.push({
+                                    initMode: 0,
+                                    initShiftIdx: safeAltIdx,
+                                    initRem: len,
+                                    prevCarryLen: 0,
+                                    isRepeat: true
+                                });
+                            });
+                        }
                         return { hasHistory: true, initOptions };
                     }
-                    // Had 1 rest day -> finish 2nd rest day on Day 1, then start next shift (or optional repeat) on Day 2
                     const initOptions = [{ initMode: 1, initShiftIdx: nextIdx, initRem: 1, prevCarryLen: 0, isRepeat: false }];
                     if (rotIdx !== -1) {
                         initOptions.push({ initMode: 1, initShiftIdx: rotIdx, initRem: 1, prevCarryLen: 0, isRepeat: true });
+                    }
+                    if (safeAltIdx !== -1) {
+                        initOptions.push({ initMode: 1, initShiftIdx: safeAltIdx, initRem: 1, prevCarryLen: 0, isRepeat: true });
                     }
                     return { hasHistory: true, initOptions };
                 }
 
                 // Case 3: Ended previous month on a non-shift code (V, S, E, CD, T, O, MT, SW)
                 const lastRotShift = findLastRotationShift(prevDaysCount);
-                const nextSh = lastRotShift ? getNextRotationShift(lastRotShift) : "A";
-                const nextIdx = ROTATION_ORDER_ACBA.indexOf(nextSh);
-                const rotIdx = lastRotShift ? ROTATION_ORDER_ACBA.indexOf(lastRotShift) : -1;
+                const nextSh = lastRotShift ? getNextRotationShift(lastRotShift, empRole) : "A";
+                const nextIdx = rotOrder.indexOf(nextSh);
+                const rotIdx = lastRotShift ? rotOrder.indexOf(lastRotShift) : -1;
                 const nextBounds = getShiftBlockBounds(nextSh, cycleMode);
 
                 if (LEAVE_OFF_CODES_SET.has(lastCode)) {
-                    // Returning from leave/off-duty -> start a full next rotation shift block (or optional repeat) on Day 1
                     const initOptions = nextBounds.allowed.map(len => ({
                         initMode: 0,
                         initShiftIdx: nextIdx,
@@ -4177,17 +4353,20 @@
             // Build a 100% pure block-level schedule for one employee:
             // - STRICT MAX 5 consecutive work days (NEVER > 5 for ANY shift!)
             // - Exact 2-day rest between every work block (never 1, 3, or 4 days!)
-            // - Preferred A -> C -> B -> A rotation, with optional same-block repeat (A->A, B->B, C->C) when needed
+            // - Supervisors: A & B only (NEVER C!), naturally A-heavy with fair B turns
+            // - Senior Dispatchers & Dispatchers: Preferred A -> C -> B -> A rotation (optional same-block repeat when needed)
             // - ZERO C -> A fatigue transitions and ZERO mid-block shift jumps!
-            function buildPureBlockRow(totalDays, initMode, initShiftIdx, initRem, blockLens, blockRepeats, lockedDayMap, cycleMode) {
+            function buildPureBlockRow(totalDays, initMode, initShiftIdx, initRem, blockLens, blockRepeats, lockedDayMap, cycleMode, empRole) {
+                const rotOrder = getRotationOrderForRole(empRole);
+                const rotLen = rotOrder.length;
                 const row = new Array(totalDays).fill("");
                 let d = 0;
-                let sIdx = ((initShiftIdx % 3) + 3) % 3;
+                let sIdx = ((initShiftIdx % rotLen) + rotLen) % rotLen;
                 let bPtr = 0;
                 const repArr = blockRepeats || [];
 
                 if (initMode === 0) {
-                    const initShift = ROTATION_ORDER_ACBA[sIdx];
+                    const initShift = rotOrder[sIdx];
                     const initBounds = getShiftBlockBounds(initShift, cycleMode);
                     const effInitRem = Math.max(1, Math.min(Math.min(initBounds.max, MAX_CONSECUTIVE_WORK_DAYS), initRem));
                     for (let k = 0; k < effInitRem && d < totalDays; k++, d++) {
@@ -4196,8 +4375,11 @@
                     for (let r = 0; r < 2 && d < totalDays; r++, d++) {
                         row[d] = "";
                     }
-                    if (!repArr[0]) {
-                        sIdx = (sIdx + 1) % 3;
+                    const stepCode0 = repArr[0] || 0;
+                    if (stepCode0 === 0) {
+                        sIdx = (sIdx + 1) % rotLen;
+                    } else if (stepCode0 === 2 && rotLen === 3 && rotOrder[sIdx] !== "C") {
+                        sIdx = (sIdx + 2) % rotLen;
                     }
                 } else {
                     const effRest = Math.max(1, Math.min(2, initRem));
@@ -4207,7 +4389,7 @@
                 }
 
                 while (d < totalDays) {
-                    const sh = ROTATION_ORDER_ACBA[sIdx];
+                    const sh = rotOrder[sIdx];
                     const bounds = getShiftBlockBounds(sh, cycleMode);
                     const rawLen = blockLens[bPtr % blockLens.length];
                     const blen = Math.max(bounds.min, Math.min(Math.min(bounds.max, MAX_CONSECUTIVE_WORK_DAYS), rawLen));
@@ -4218,8 +4400,11 @@
                         row[d] = "";
                     }
                     const repIdx = (initMode === 0 ? bPtr + 1 : bPtr) % (repArr.length || 1);
-                    if (!repArr[repIdx]) {
-                        sIdx = (sIdx + 1) % 3;
+                    const stepCode = repArr[repIdx] || 0;
+                    if (stepCode === 0) {
+                        sIdx = (sIdx + 1) % rotLen;
+                    } else if (stepCode === 2 && rotLen === 3 && rotOrder[sIdx] !== "C") {
+                        sIdx = (sIdx + 2) % rotLen;
                     }
                     bPtr++;
                 }
@@ -4239,6 +4424,10 @@
                     totalDays,
                     nPool,
                     fixedCounts,
+                    fixedRoleCounts,
+                    empRoles,
+                    enforceSupB,
+                    enforceSrBC,
                     lockedMaps,
                     histories,
                     prevTailRows,
@@ -4248,6 +4437,20 @@
                     SHIFT_CAPS,
                     cycleMode
                 } = cfg;
+
+                const rolesArr = Array.isArray(empRoles) && empRoles.length === nPool
+                    ? empRoles
+                    : new Array(nPool).fill("dispatcher");
+                const fRoleCounts = Array.isArray(fixedRoleCounts) && fixedRoleCounts.length === totalDays
+                    ? fixedRoleCounts
+                    : Array.from({ length: totalDays }, () => ({ supB: 0, srB: 0, srC: 0 }));
+
+                const supPoolIndices = [];
+                const srPoolIndices = [];
+                for (let i = 0; i < nPool; i++) {
+                    if (rolesArr[i] === "supervisor") supPoolIndices.push(i);
+                    else if (rolesArr[i] === "senior") srPoolIndices.push(i);
+                }
 
                 const boundsA = getShiftBlockBounds("A", cycleMode);
                 const boundsB = getShiftBlockBounds("B", cycleMode);
@@ -4266,16 +4469,22 @@
                     availDays[i] = avail;
                 }
 
-                const getSlotShift = (p, bIdx) => {
-                    let sIdx = ((p.initShiftIdx % 3) + 3) % 3;
-                    if (p.initMode === 0 && !p.blockRepeats[0]) {
-                        sIdx = (sIdx + 1) % 3;
+                const getSlotShift = (p, bIdx, empRole) => {
+                    const rotOrder = getRotationOrderForRole(empRole);
+                    const rotLen = rotOrder.length;
+                    let sIdx = ((p.initShiftIdx % rotLen) + rotLen) % rotLen;
+                    if (p.initMode === 0) {
+                        const sc0 = p.blockRepeats[0] || 0;
+                        if (sc0 === 0) sIdx = (sIdx + 1) % rotLen;
+                        else if (sc0 === 2 && rotLen === 3 && rotOrder[sIdx] !== "C") sIdx = (sIdx + 2) % rotLen;
                     }
                     for (let k = 0; k < bIdx; k++) {
                         const repIdx = (p.initMode === 0 ? k + 1 : k) % BLOCK_SLOTS;
-                        if (!p.blockRepeats[repIdx]) sIdx = (sIdx + 1) % 3;
+                        const sc = p.blockRepeats[repIdx] || 0;
+                        if (sc === 0) sIdx = (sIdx + 1) % rotLen;
+                        else if (sc === 2 && rotLen === 3 && rotOrder[sIdx] !== "C") sIdx = (sIdx + 2) % rotLen;
                     }
-                    return ROTATION_ORDER_ACBA[sIdx];
+                    return rotOrder[sIdx];
                 };
 
                 const cloneParams = (arr) => arr.map(p => ({
@@ -4295,20 +4504,27 @@
                 const dailyA = new Int16Array(totalDays);
                 const dailyB = new Int16Array(totalDays);
                 const dailyC = new Int16Array(totalDays);
+                const dailySupB = new Int16Array(totalDays);
+                const dailySrB = new Int16Array(totalDays);
+                const dailySrC = new Int16Array(totalDays);
                 const empBlockHard = new Float64Array(nPool);
                 const empBlockSoft = new Float64Array(nPool);
                 const empShortCount = new Int16Array(nPool);
                 const empThreeACount = new Int16Array(nPool);
                 const empRepeatCount = new Int16Array(nPool);
+                const empSupBDays = new Int16Array(nPool);
                 const empWorkNorm = new Float64Array(nPool);
 
                 const computeEmployeeStats = (i, r, p) => {
+                    const role = rolesArr[i];
+                    const isSup = role === "supervisor";
                     const lMap = lockedMaps[i];
                     const prevTail = prevTailRows[i];
                     const prevLen = prevTail ? prevTail.length : 0;
                     let bHard = 0;
                     let bSoft = 0;
                     let shiftDays = 0;
+                    let supBDays = 0;
                     let shortCnt = 0;
                     let threeACnt = 0;
                     let repeatCnt = 0;
@@ -4324,6 +4540,7 @@
                     let hasUnlockedInStreak = false;
                     for (let d = 0; d < totalDays; d++) {
                         const c = r[d];
+                        if (isSup && c === "C" && !lMap[d]) bHard += 5000;
                         if (c && !LEAVE_OFF_CODES_SET.has(c)) {
                             consecWork++;
                             if (!lMap[d]) hasUnlockedInStreak = true;
@@ -4338,9 +4555,12 @@
 
                     // If previous-month transition chose an optional same-shift repeat
                     if (p.fixedInit && p.isRepeatInit) {
-                        repeatCnt++;
-                        consecRepeat = 1;
-                        bSoft += 45;
+                        const initSh = getRotationOrderForRole(role)[((p.initShiftIdx % (isSup ? 2 : 3)) + (isSup ? 2 : 3)) % (isSup ? 2 : 3)];
+                        if (!isSup || initSh === "B") {
+                            repeatCnt++;
+                            consecRepeat = 1;
+                            bSoft += isSup ? 55 : 45;
+                        }
                     }
 
                     // 2. Scan shift blocks for fatigue, bounds, block-length balance, and rotation/repeat scoring
@@ -4357,6 +4577,7 @@
                             while (d < totalDays && r[d] === sh) d++;
                             const len = d - start;
                             shiftDays += len;
+                            if (isSup && sh === "B") supBDays += len;
 
                             // C -> A fatigue guard
                             if (sh === "A") {
@@ -4379,13 +4600,28 @@
                                 }
                                 if (cleanRestBetween) {
                                     if (sh === prevBlkShift) {
-                                        repeatCnt++;
-                                        consecRepeat++;
-                                        // Allow same-block repeat when operationally needed, but strongly prefer A->C->B->A
-                                        // and heavily penalize 3+ identical blocks in a row (e.g., B->B->B)
-                                        bSoft += (consecRepeat === 1 ? 45 : 220);
+                                        if (isSup) {
+                                            // Supervisors naturally work mostly A (A->A is ideal!), only avoid back-to-back B->B
+                                            if (sh === "B") {
+                                                repeatCnt++;
+                                                consecRepeat++;
+                                                bSoft += (consecRepeat === 1 ? 55 : 220);
+                                            } else {
+                                                consecRepeat = 0;
+                                            }
+                                        } else {
+                                            repeatCnt++;
+                                            consecRepeat++;
+                                            // Allow same-block repeat when operationally needed, but strongly prefer A->C->B->A
+                                            // and heavily penalize 3+ identical blocks in a row (e.g., B->B->B)
+                                            bSoft += (consecRepeat === 1 ? 45 : 220);
+                                        }
                                     } else {
                                         consecRepeat = 0;
+                                        if (!isSup) {
+                                            const expectedNext = getNextRotationShift(prevBlkShift, role);
+                                            if (sh !== expectedNext) bSoft += 35;
+                                        }
                                     }
                                 } else {
                                     consecRepeat = 0;
@@ -4449,6 +4685,7 @@
                     empShortCount[i] = shortCnt;
                     empThreeACount[i] = threeACnt;
                     empRepeatCount[i] = repeatCnt;
+                    empSupBDays[i] = supBDays;
                     empWorkNorm[i] = availDays[i] >= 10 ? (shiftDays / availDays[i]) * totalDays : -1;
                 };
 
@@ -4457,41 +4694,67 @@
                         dailyA[d] = fixedCounts[d].A;
                         dailyB[d] = fixedCounts[d].B;
                         dailyC[d] = fixedCounts[d].C;
+                        dailySupB[d] = fRoleCounts[d].supB;
+                        dailySrB[d] = fRoleCounts[d].srB;
+                        dailySrC[d] = fRoleCounts[d].srC;
                     }
                     for (let i = 0; i < nPool; i++) {
                         const r = rows[i];
+                        const role = rolesArr[i];
                         for (let d = 0; d < totalDays; d++) {
                             const v = r[d];
                             if (v === "A") dailyA[d]++;
-                            else if (v === "B") dailyB[d]++;
-                            else if (v === "C") dailyC[d]++;
+                            else if (v === "B") {
+                                dailyB[d]++;
+                                if (role === "supervisor") dailySupB[d]++;
+                                else if (role === "senior") dailySrB[d]++;
+                            } else if (v === "C") {
+                                dailyC[d]++;
+                                if (role === "senior") dailySrC[d]++;
+                            }
                         }
                         computeEmployeeStats(i, r, params[i]);
                     }
                 };
 
-                const applyRowDelta = (oldRow, newRow) => {
+                const applyRowDelta = (idx, oldRow, newRow) => {
+                    const role = rolesArr[idx];
+                    const isSup = role === "supervisor";
+                    const isSr = role === "senior";
                     for (let d = 0; d < totalDays; d++) {
                         const ov = oldRow[d], nv = newRow[d];
                         if (ov !== nv) {
                             if (ov === "A") dailyA[d]--;
-                            else if (ov === "B") dailyB[d]--;
-                            else if (ov === "C") dailyC[d]--;
+                            else if (ov === "B") {
+                                dailyB[d]--;
+                                if (isSup) dailySupB[d]--;
+                                else if (isSr) dailySrB[d]--;
+                            } else if (ov === "C") {
+                                dailyC[d]--;
+                                if (isSr) dailySrC[d]--;
+                            }
                             if (nv === "A") dailyA[d]++;
-                            else if (nv === "B") dailyB[d]++;
-                            else if (nv === "C") dailyC[d]++;
+                            else if (nv === "B") {
+                                dailyB[d]++;
+                                if (isSup) dailySupB[d]++;
+                                else if (isSr) dailySrB[d]++;
+                            } else if (nv === "C") {
+                                dailyC[d]++;
+                                if (isSr) dailySrC[d]++;
+                            }
                         }
                     }
                 };
 
                 const saveEmpCache = (i) => [
                     empBlockHard[i], empBlockSoft[i], empShortCount[i], empThreeACount[i],
-                    empRepeatCount[i], empWorkNorm[i]
+                    empRepeatCount[i], empSupBDays[i], empWorkNorm[i]
                 ];
 
                 const restoreEmpCache = (i, s) => {
                     empBlockHard[i] = s[0]; empBlockSoft[i] = s[1]; empShortCount[i] = s[2];
-                    empThreeACount[i] = s[3]; empRepeatCount[i] = s[4]; empWorkNorm[i] = s[5];
+                    empThreeACount[i] = s[3]; empRepeatCount[i] = s[4]; empSupBDays[i] = s[5];
+                    empWorkNorm[i] = s[6];
                 };
 
                 const effCapA = Math.min(HARD_MAX_STAFF_A, SHIFT_CAPS.A);
@@ -4511,6 +4774,18 @@
                         else if (cB > SHIFT_CAPS.B) hardPen += 1500 * (cB - SHIFT_CAPS.B);
                         if (cC < SHIFT_MINS.C) hardPen += 1500 * (SHIFT_MINS.C - cC);
                         else if (cC > SHIFT_CAPS.C) hardPen += 1500 * (cC - SHIFT_CAPS.C);
+
+                        // Role coverage HARD rules (Supervisors on B >= 1, prefer 1; Senior Dispatchers on B >= 1 and C >= 1)
+                        if (enforceSupB) {
+                            const sB = dailySupB[d];
+                            if (sB < 1) hardPen += 2600 * (1 - sB);
+                            else if (sB > 1) softPen += 140 * (sB - 1);
+                        }
+                        if (enforceSrBC) {
+                            const srB = dailySrB[d], srC = dailySrC[d];
+                            if (srB < 1) hardPen += 2600 * (1 - srB);
+                            if (srC < 1) hardPen += 2600 * (1 - srC);
+                        }
 
                         if (cA < effCapA) softPen += 0.5;
                         if (cB < SHIFT_CAPS.B) softPen += 0.5;
@@ -4577,6 +4852,58 @@
                         }
                     }
 
+                    // Fair Shift B rotation across Supervisors in the pool
+                    if (supPoolIndices.length >= 2) {
+                        let sumSupB = 0, minSupB = 999, maxSupB = 0;
+                        for (let k = 0; k < supPoolIndices.length; k++) {
+                            const bD = empSupBDays[supPoolIndices[k]];
+                            sumSupB += bD;
+                            if (bD < minSupB) minSupB = bD;
+                            if (bD > maxSupB) maxSupB = bD;
+                        }
+                        const avgSupB = sumSupB / supPoolIndices.length;
+                        for (let k = 0; k < supPoolIndices.length; k++) {
+                            const db = empSupBDays[supPoolIndices[k]] - avgSupB;
+                            softPen += 18 * db * db;
+                        }
+                        if (maxSupB - minSupB > 2) softPen += 35 * (maxSupB - minSupB - 2);
+                    }
+
+                    // Month-end handoff readiness (ensures Day 1 of next month can cleanly cover Sup-B and Sr-B/C)
+                    if (totalDays >= 6) {
+                        const lastD = totalDays - 1;
+                        if (enforceSupB && supPoolIndices.length > 0) {
+                            let canCoverNextDay1SupB = false;
+                            for (let k = 0; k < supPoolIndices.length; k++) {
+                                const r = rows[supPoolIndices[k]];
+                                if (r[lastD] === "" && r[lastD - 1] === "") { canCoverNextDay1SupB = true; break; }
+                                if (r[lastD] === "B") {
+                                    let st = 0;
+                                    for (let dd = lastD; dd >= 0 && r[dd] && !LEAVE_OFF_CODES_SET.has(r[dd]); dd--) st++;
+                                    if (st < MAX_CONSECUTIVE_WORK_DAYS) { canCoverNextDay1SupB = true; break; }
+                                }
+                            }
+                            if (!canCoverNextDay1SupB) softPen += 320;
+                        }
+                        if (enforceSrBC && srPoolIndices.length > 0) {
+                            let canCoverNextSrB = false, canCoverNextSrC = false;
+                            for (let k = 0; k < srPoolIndices.length; k++) {
+                                const r = rows[srPoolIndices[k]];
+                                if (r[lastD] === "" && r[lastD - 1] === "") { canCoverNextSrB = true; canCoverNextSrC = true; break; }
+                                if (r[lastD] === "B" || r[lastD] === "C") {
+                                    let st = 0;
+                                    for (let dd = lastD; dd >= 0 && r[dd] && !LEAVE_OFF_CODES_SET.has(r[dd]); dd--) st++;
+                                    if (st < MAX_CONSECUTIVE_WORK_DAYS) {
+                                        if (r[lastD] === "B") canCoverNextSrB = true;
+                                        if (r[lastD] === "C") canCoverNextSrC = true;
+                                    }
+                                }
+                            }
+                            if (!canCoverNextSrB) softPen += 260;
+                            if (!canCoverNextSrC) softPen += 260;
+                        }
+                    }
+
                     if (nPool >= 2) {
                         if (maxShort - minShort > 1) softPen += 18 * (maxShort - minShort - 1);
                         const avgShort = totalShort / nPool;
@@ -4585,7 +4912,6 @@
                             softPen += 4 * ds * ds;
                         }
                         if (maxThreeA - minThreeA > 1) softPen += 25 * (maxThreeA - minThreeA - 1);
-                        // Distribute any needed same-block repeats fairly across staff
                         if (maxRep - minRep > 1) softPen += 40 * (maxRep - minRep - 1);
                         if (totalRep > 0) {
                             const avgRep = totalRep / nPool;
@@ -4618,9 +4944,9 @@
                 let bestParams = null;
 
                 // Dual-track restarts:
-                // - Restarts 0-1: Pure A->C->B->A rotation (0 repeats, guarantees clean rotation whenever feasible!)
-                // - Restarts 2-3: Allow optional same-block repeats (A->A, B->B, C->C) for tight/asymmetric demand
-                // - Adaptive Rescue (4-5): Only runs if bestHard > 0 after initial 4 restarts (0ms cost on normal rosters!)
+                // - Restarts 0-1: Pure A->C->B->A rotation for Seniors/Dispatchers (Supervisors always allow A->A!)
+                // - Restarts 2-3: Allow optional same-block repeats for Seniors/Dispatchers if tight/asymmetric
+                // - Adaptive Rescue (4-5): Only runs if bestHard > 0 after initial 4 restarts
                 const BASE_RESTARTS = 4;
                 const MAX_RESTARTS = 6;
                 const STEPS_PER_RESTART = 16000;
@@ -4634,6 +4960,15 @@
                 if (midB > minMid + 0.25) heavyShifts.push("B");
                 if (midC > minMid + 0.25) heavyShifts.push("C");
 
+                // Precompute per-role ordinal index for smart staggered seeding
+                const roleOrdinal = new Int16Array(nPool);
+                let supSeen = 0, srSeen = 0, dspSeen = 0;
+                for (let i = 0; i < nPool; i++) {
+                    if (rolesArr[i] === "supervisor") roleOrdinal[i] = supSeen++;
+                    else if (rolesArr[i] === "senior") roleOrdinal[i] = srSeen++;
+                    else roleOrdinal[i] = dspSeen++;
+                }
+
                 for (let restart = 0; restart < MAX_RESTARTS; restart++) {
                     if (restart >= BASE_RESTARTS && bestHard === 0) break;
                     const allowRepeatsThisRestart = restart >= 2;
@@ -4643,6 +4978,11 @@
                     const params = (restart >= BASE_RESTARTS && bestParams)
                         ? cloneParams(bestParams)
                         : Array.from({ length: nPool }, (_, idx) => {
+                            const role = rolesArr[idx];
+                            const isSup = role === "supervisor";
+                            const rotOrder = getRotationOrderForRole(role);
+                            const rotLen = rotOrder.length;
+                            const ord = roleOrdinal[idx];
                             const h = histories[idx];
                             let initMode, initShiftIdx, initRem, prevCarryLen = 0, isRepeatInit = false, fixedInit = false, initOptions = [], initOptIdx = 0;
 
@@ -4653,24 +4993,38 @@
                                 for (let oi = 0; oi < initOptions.length; oi++) {
                                     if (!initOptions[oi].isRepeat) prefIndices.push(oi);
                                 }
-                                initOptIdx = (!allowRepeatsThisRestart && prefIndices.length > 0)
+                                initOptIdx = (!allowRepeatsThisRestart && !isSup && prefIndices.length > 0)
                                     ? prefIndices[restart % prefIndices.length]
                                     : (prefIndices.length > 0 && restart === 2 ? prefIndices[0] : (restart % initOptions.length));
                                 const opt = initOptions[initOptIdx];
                                 initMode = opt.initMode;
-                                initShiftIdx = opt.initShiftIdx;
+                                initShiftIdx = ((opt.initShiftIdx % rotLen) + rotLen) % rotLen;
                                 initRem = opt.initRem;
                                 prevCarryLen = opt.prevCarryLen || 0;
                                 isRepeatInit = Boolean(opt.isRepeat);
-                            } else {
-                                const phase = (idx + restart * 2) % 7;
-                                initShiftIdx = (idx + restart) % 3;
+                            } else if (isSup) {
+                                // Stagger Supervisors evenly so 1 starts on B and others on A/rest
+                                const supTotal = Math.max(1, supPoolIndices.length);
+                                const phase = Math.floor(((ord + restart) % supTotal) * 7 / supTotal) % 7;
+                                initShiftIdx = ((ord + restart) % supTotal === 0) ? 1 : 0; // 1 = B, 0 = A
                                 if (phase >= 5) {
                                     initMode = 1;
                                     initRem = (phase - 5) + 1;
                                 } else {
                                     initMode = 0;
-                                    const sh = ROTATION_ORDER_ACBA[initShiftIdx];
+                                    const sh = rotOrder[initShiftIdx];
+                                    const bnd = getShiftBlockBounds(sh, cycleMode);
+                                    initRem = (phase % bnd.max) + 1;
+                                }
+                            } else {
+                                const phase = (ord * 2 + restart * 2) % 7;
+                                initShiftIdx = (ord + restart) % rotLen;
+                                if (phase >= 5) {
+                                    initMode = 1;
+                                    initRem = (phase - 5) + 1;
+                                } else {
+                                    initMode = 0;
+                                    const sh = rotOrder[initShiftIdx];
                                     const bnd = getShiftBlockBounds(sh, cycleMode);
                                     initRem = (phase % bnd.max) + 1;
                                 }
@@ -4682,11 +5036,47 @@
                                 blockLens: new Array(BLOCK_SLOTS),
                                 blockRepeats: new Array(BLOCK_SLOTS).fill(0)
                             };
-                            // On restart 3, if shift demand is asymmetric, seed light targeted repeats across heavy shifts
-                            if (restart === 3 && heavyShifts.length > 0 && idx % 2 === 0) {
+
+                            if (isSup) {
+                                // Seed Supervisors to be mostly A with ~1 B block in the month
+                                const bSlotTarget = (ord + restart) % 4;
+                                for (let b = 0; b < BLOCK_SLOTS; b++) {
+                                    pObj.blockRepeats[b] = 1; // default keep A->A
+                                }
+                                if (initShiftIdx === 1) {
+                                    pObj.blockRepeats[0] = 0; // B -> A after first block
+                                } else {
+                                    pObj.blockRepeats[bSlotTarget] = 0; // flip A -> B once
+                                    if (bSlotTarget + 1 < BLOCK_SLOTS) pObj.blockRepeats[bSlotTarget + 1] = 0; // flip B -> A back
+                                }
+                            } else if (role === "senior" && srPoolIndices.length <= 3 && allowRepeatsThisRestart) {
+                                // Tight Senior team (<=3): seed staggered 5-on/2-off B<->C coverage so B and C never drop to 0
+                                if (!fixedInit) {
+                                    const tightPhases = [
+                                        { mode: 0, sIdx: 2, rem: 5 }, // Day 1-5: B, 6-7: OFF
+                                        { mode: 0, sIdx: 1, rem: 3 }, // Day 1-3: C, 4-5: OFF, 6-10: B
+                                        { mode: 1, sIdx: 1, rem: 2 }  // Day 1-2: OFF, 3-7: C
+                                    ];
+                                    const tp = tightPhases[(ord + restart) % tightPhases.length];
+                                    pObj.initMode = tp.mode;
+                                    pObj.initShiftIdx = tp.sIdx;
+                                    pObj.initRem = tp.rem;
+                                }
+                                // Alternate C->B (step 0) and B->C (step 2) cleanly with 5-day blocks
+                                let curS = pObj.initShiftIdx;
+                                if (pObj.initMode === 0) {
+                                    pObj.blockRepeats[0] = curS === 2 ? 2 : 0;
+                                    curS = curS === 2 ? 1 : 2;
+                                }
+                                for (let b = 0; b < BLOCK_SLOTS; b++) {
+                                    const rIdx = (pObj.initMode === 0 ? b + 1 : b) % BLOCK_SLOTS;
+                                    pObj.blockRepeats[rIdx] = curS === 2 ? 2 : 0;
+                                    curS = curS === 2 ? 1 : 2;
+                                }
+                            } else if (restart === 3 && heavyShifts.length > 0 && idx % 2 === 0) {
                                 const targetHeavy = heavyShifts[(idx >> 1) % heavyShifts.length];
                                 for (let b = 0; b < 4; b++) {
-                                    const sh = getSlotShift(pObj, b);
+                                    const sh = getSlotShift(pObj, b, role);
                                     if (sh === targetHeavy) {
                                         const repIdx = (pObj.initMode === 0 ? b + 1 : b) % BLOCK_SLOTS;
                                         pObj.blockRepeats[repIdx] = 1;
@@ -4694,14 +5084,17 @@
                                     }
                                 }
                             }
+
                             for (let b = 0; b < BLOCK_SLOTS; b++) {
-                                const sh = getSlotShift(pObj, b);
-                                pObj.blockLens[b] = sh === "A" ? initA : initBC;
+                                const sh = getSlotShift(pObj, b, role);
+                                pObj.blockLens[b] = (role === "senior" && srPoolIndices.length <= 3 && allowRepeatsThisRestart)
+                                    ? 5
+                                    : (sh === "A" ? initA : initBC);
                             }
                             return pObj;
                         });
 
-                    const rows = params.map((p, i) => buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode));
+                    const rows = params.map((p, i) => buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode, rolesArr[i]));
                     initCache(rows, params);
                     let curEval = scoreFromCache(rows);
                     if (curEval.hardPen < bestHard || (curEval.hardPen === bestHard && curEval.total < bestTotal)) {
@@ -4722,6 +5115,8 @@
                             const i1 = Math.floor(Math.random() * nPool);
                             let i2 = Math.floor(Math.random() * (nPool - 1));
                             if (i2 >= i1) i2++;
+                            const r1 = rolesArr[i1], r2 = rolesArr[i2];
+                            const sameRotGroup = (r1 === "supervisor") === (r2 === "supervisor");
                             const p1 = params[i1], p2 = params[i2];
 
                             const oldRow1 = rows[i1], oldRow2 = rows[i2];
@@ -4729,29 +5124,29 @@
                             const oldM1 = p1.initMode, oldS1 = p1.initShiftIdx, oldR1 = p1.initRem, oldL1 = p1.blockLens.slice(), oldRep1 = p1.blockRepeats.slice();
                             const oldM2 = p2.initMode, oldS2 = p2.initShiftIdx, oldR2 = p2.initRem, oldL2 = p2.blockLens.slice(), oldRep2 = p2.blockRepeats.slice();
 
-                            if (!p1.fixedInit && !p2.fixedInit && Math.random() < 0.5) {
+                            if (sameRotGroup && !p1.fixedInit && !p2.fixedInit && Math.random() < 0.5) {
                                 p1.initMode = oldM2; p1.initShiftIdx = oldS2; p1.initRem = oldR2;
                                 p2.initMode = oldM1; p2.initShiftIdx = oldS1; p2.initRem = oldR1;
                             } else {
                                 const bIdx = Math.floor(Math.random() * 6);
-                                const sh1 = getSlotShift(p1, bIdx);
-                                const sh2 = getSlotShift(p2, bIdx);
+                                const sh1 = getSlotShift(p1, bIdx, r1);
+                                const sh2 = getSlotShift(p2, bIdx, r2);
                                 const bnd1 = getShiftBlockBounds(sh1, cycleMode);
                                 const bnd2 = getShiftBlockBounds(sh2, cycleMode);
                                 const tmp = p1.blockLens[bIdx];
                                 p1.blockLens[bIdx] = Math.max(bnd1.min, Math.min(bnd1.max, p2.blockLens[bIdx]));
                                 p2.blockLens[bIdx] = Math.max(bnd2.min, Math.min(bnd2.max, tmp));
-                                if (allowRepeatsThisRestart) {
+                                if (sameRotGroup && (allowRepeatsThisRestart || r1 === "supervisor")) {
                                     const tmpRep = p1.blockRepeats[bIdx];
                                     p1.blockRepeats[bIdx] = p2.blockRepeats[bIdx];
                                     p2.blockRepeats[bIdx] = tmpRep;
                                 }
                             }
 
-                            const newRow1 = buildPureBlockRow(totalDays, p1.initMode, p1.initShiftIdx, p1.initRem, p1.blockLens, p1.blockRepeats, lockedMaps[i1], cycleMode);
-                            const newRow2 = buildPureBlockRow(totalDays, p2.initMode, p2.initShiftIdx, p2.initRem, p2.blockLens, p2.blockRepeats, lockedMaps[i2], cycleMode);
-                            applyRowDelta(oldRow1, newRow1);
-                            applyRowDelta(oldRow2, newRow2);
+                            const newRow1 = buildPureBlockRow(totalDays, p1.initMode, p1.initShiftIdx, p1.initRem, p1.blockLens, p1.blockRepeats, lockedMaps[i1], cycleMode, r1);
+                            const newRow2 = buildPureBlockRow(totalDays, p2.initMode, p2.initShiftIdx, p2.initRem, p2.blockLens, p2.blockRepeats, lockedMaps[i2], cycleMode, r2);
+                            applyRowDelta(i1, oldRow1, newRow1);
+                            applyRowDelta(i2, oldRow2, newRow2);
                             rows[i1] = newRow1;
                             rows[i2] = newRow2;
                             computeEmployeeStats(i1, newRow1, p1);
@@ -4767,8 +5162,8 @@
                                     bestParams = cloneParams(params);
                                 }
                             } else {
-                                applyRowDelta(newRow1, oldRow1);
-                                applyRowDelta(newRow2, oldRow2);
+                                applyRowDelta(i1, newRow1, oldRow1);
+                                applyRowDelta(i2, newRow2, oldRow2);
                                 p1.initMode = oldM1; p1.initShiftIdx = oldS1; p1.initRem = oldR1; p1.blockLens = oldL1; p1.blockRepeats = oldRep1;
                                 p2.initMode = oldM2; p2.initShiftIdx = oldS2; p2.initRem = oldR2; p2.blockLens = oldL2; p2.blockRepeats = oldRep2;
                                 rows[i1] = oldRow1;
@@ -4779,15 +5174,19 @@
                             continue;
                         }
 
-                        // Violation-guided employee targeting (both over-cap and under-min days)
+                        // Violation-guided employee targeting (role coverage gaps FIRST, then shift over-cap / under-min days)
                         let idx = Math.floor(Math.random() * nPool);
-                        if (curEval.hardPen > 0 && Math.random() < 0.45) {
+                        if (curEval.hardPen > 0 && Math.random() < 0.50) {
                             let badDay = -1;
                             let overShift = "";
                             let underShift = "";
+                            let targetRole = "";
                             const startD = Math.floor(Math.random() * totalDays);
                             for (let k = 0; k < totalDays; k++) {
                                 const d = (startD + k) % totalDays;
+                                if (enforceSupB && supPoolIndices.length > 0 && dailySupB[d] < 1) { badDay = d; underShift = "B"; targetRole = "supervisor"; break; }
+                                if (enforceSrBC && srPoolIndices.length > 0 && dailySrB[d] < 1) { badDay = d; underShift = "B"; targetRole = "senior"; break; }
+                                if (enforceSrBC && srPoolIndices.length > 0 && dailySrC[d] < 1) { badDay = d; underShift = "C"; targetRole = "senior"; break; }
                                 if (dailyA[d] > effCapA) { badDay = d; overShift = "A"; break; }
                                 if (dailyB[d] > SHIFT_CAPS.B) { badDay = d; overShift = "B"; break; }
                                 if (dailyC[d] > SHIFT_CAPS.C) { badDay = d; overShift = "C"; break; }
@@ -4796,20 +5195,32 @@
                                 if (dailyC[d] < SHIFT_MINS.C) { badDay = d; underShift = "C"; break; }
                             }
                             if (badDay !== -1) {
-                                const startI = Math.floor(Math.random() * nPool);
-                                if (overShift) {
-                                    for (let k = 0; k < nPool; k++) {
-                                        const cand = (startI + k) % nPool;
-                                        if (rows[cand][badDay] === overShift) { idx = cand; break; }
-                                    }
-                                } else if (underShift) {
-                                    for (let k = 0; k < nPool; k++) {
-                                        const cand = (startI + k) % nPool;
-                                        if (rows[cand][badDay] !== underShift) { idx = cand; break; }
+                                if (targetRole === "supervisor" && supPoolIndices.length > 0) {
+                                    idx = supPoolIndices[Math.floor(Math.random() * supPoolIndices.length)];
+                                } else if (targetRole === "senior" && srPoolIndices.length > 0) {
+                                    idx = srPoolIndices[Math.floor(Math.random() * srPoolIndices.length)];
+                                } else {
+                                    const startI = Math.floor(Math.random() * nPool);
+                                    if (overShift) {
+                                        for (let k = 0; k < nPool; k++) {
+                                            const cand = (startI + k) % nPool;
+                                            if (rows[cand][badDay] === overShift) { idx = cand; break; }
+                                        }
+                                    } else if (underShift) {
+                                        for (let k = 0; k < nPool; k++) {
+                                            const cand = (startI + k) % nPool;
+                                            if (underShift === "C" && rolesArr[cand] === "supervisor") continue;
+                                            if (rows[cand][badDay] !== underShift) { idx = cand; break; }
+                                        }
                                     }
                                 }
                             }
                         }
+
+                        const role = rolesArr[idx];
+                        const isSup = role === "supervisor";
+                        const rotOrder = getRotationOrderForRole(role);
+                        const rotLen = rotOrder.length;
                         const p = params[idx];
 
                         const oldOptIdx = p.initOptIdx;
@@ -4821,57 +5232,59 @@
                         const oldLens = p.blockLens.slice();
                         const oldReps = p.blockRepeats.slice();
 
-                        const repeatMoveProb = allowRepeatsThisRestart ? (curEval.hardPen > 0 ? 0.30 : 0.14) : 0;
+                        const empAllowsRepeats = allowRepeatsThisRestart || isSup;
+                        const repeatMoveProb = empAllowsRepeats ? (isSup ? 0.36 : (curEval.hardPen > 0 ? 0.30 : 0.14)) : 0;
 
                         if (p.fixedInit) {
                             const roll = Math.random();
                             if (p.initOptions.length > 1 && roll < 0.28) {
-                                // In pure restarts, pick only non-repeat init options when available
                                 let nextOptIdx = Math.floor(Math.random() * p.initOptions.length);
-                                if (!allowRepeatsThisRestart && p.initOptions[nextOptIdx].isRepeat) {
+                                if (!empAllowsRepeats && p.initOptions[nextOptIdx].isRepeat) {
                                     const nonRep = p.initOptions.findIndex(o => !o.isRepeat);
                                     if (nonRep !== -1) nextOptIdx = nonRep;
                                 }
                                 const opt = p.initOptions[nextOptIdx];
                                 p.initOptIdx = nextOptIdx;
                                 p.initMode = opt.initMode;
-                                p.initShiftIdx = opt.initShiftIdx;
+                                p.initShiftIdx = ((opt.initShiftIdx % rotLen) + rotLen) % rotLen;
                                 p.initRem = opt.initRem;
                                 p.prevCarryLen = opt.prevCarryLen || 0;
                                 p.isRepeatInit = Boolean(opt.isRepeat);
                             } else if (repeatMoveProb > 0 && roll < 0.28 + repeatMoveProb) {
                                 const rIdx = Math.floor(Math.random() * 6);
-                                p.blockRepeats[rIdx] = p.blockRepeats[rIdx] ? 0 : 1;
+                                if (isSup) p.blockRepeats[rIdx] = p.blockRepeats[rIdx] ? 0 : 1;
+                                else p.blockRepeats[rIdx] = (p.blockRepeats[rIdx] + 1 + Math.floor(Math.random() * 2)) % 3;
                             } else {
                                 const bIdx = Math.floor(Math.random() * 6);
-                                const sh = getSlotShift(p, bIdx);
+                                const sh = getSlotShift(p, bIdx, role);
                                 const bnd = getShiftBlockBounds(sh, cycleMode);
                                 p.blockLens[bIdx] = bnd.allowed[Math.floor(Math.random() * bnd.allowed.length)];
                             }
                         } else {
                             const moveRoll = Math.random();
-                            if (moveRoll < 0.24) {
+                            if (moveRoll < 0.22) {
                                 p.initMode = Math.random() < 0.74 ? 0 : 1;
                                 if (p.initMode === 0) {
-                                    const sh = ROTATION_ORDER_ACBA[p.initShiftIdx % 3];
+                                    const sh = rotOrder[p.initShiftIdx % rotLen];
                                     const bnd = getShiftBlockBounds(sh, cycleMode);
                                     p.initRem = 1 + Math.floor(Math.random() * bnd.max);
                                 } else {
                                     p.initRem = 1 + Math.floor(Math.random() * 2);
                                 }
-                            } else if (moveRoll < 0.40) {
-                                p.initShiftIdx = Math.floor(Math.random() * 3);
+                            } else if (moveRoll < 0.36) {
+                                p.initShiftIdx = Math.floor(Math.random() * rotLen);
                                 if (p.initMode === 0) {
-                                    const sh = ROTATION_ORDER_ACBA[p.initShiftIdx];
+                                    const sh = rotOrder[p.initShiftIdx];
                                     const bnd = getShiftBlockBounds(sh, cycleMode);
                                     if (p.initRem > bnd.max) p.initRem = bnd.max;
                                 }
-                            } else if (repeatMoveProb > 0 && moveRoll < 0.40 + repeatMoveProb) {
+                            } else if (repeatMoveProb > 0 && moveRoll < 0.36 + repeatMoveProb) {
                                 const rIdx = Math.floor(Math.random() * 6);
-                                p.blockRepeats[rIdx] = p.blockRepeats[rIdx] ? 0 : 1;
+                                if (isSup) p.blockRepeats[rIdx] = p.blockRepeats[rIdx] ? 0 : 1;
+                                else p.blockRepeats[rIdx] = (p.blockRepeats[rIdx] + 1 + Math.floor(Math.random() * 2)) % 3;
                             } else {
                                 const bIdx = Math.floor(Math.random() * 6);
-                                const sh = getSlotShift(p, bIdx);
+                                const sh = getSlotShift(p, bIdx, role);
                                 const bnd = getShiftBlockBounds(sh, cycleMode);
                                 p.blockLens[bIdx] = bnd.allowed[Math.floor(Math.random() * bnd.allowed.length)];
                             }
@@ -4879,8 +5292,8 @@
 
                         const oldRow = rows[idx];
                         const oldCache = saveEmpCache(idx);
-                        const newRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[idx], cycleMode);
-                        applyRowDelta(oldRow, newRow);
+                        const newRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[idx], cycleMode, role);
+                        applyRowDelta(idx, oldRow, newRow);
                         rows[idx] = newRow;
                         computeEmployeeStats(idx, newRow, p);
                         const nextEval = scoreFromCache(rows);
@@ -4894,7 +5307,7 @@
                                 bestParams = cloneParams(params);
                             }
                         } else {
-                            applyRowDelta(newRow, oldRow);
+                            applyRowDelta(idx, newRow, oldRow);
                             p.initOptIdx = oldOptIdx;
                             p.initMode = oldMode;
                             p.initShiftIdx = oldShift;
@@ -4919,7 +5332,7 @@
                     const tryCandidateRow = (i, newRow) => {
                         const oldRow = rList[i];
                         const oldCache = saveEmpCache(i);
-                        applyRowDelta(oldRow, newRow);
+                        applyRowDelta(i, oldRow, newRow);
                         rList[i] = newRow;
                         computeEmployeeStats(i, newRow, pList[i]);
                         const ev = scoreFromCache(rList);
@@ -4927,7 +5340,7 @@
                             bestEval = ev;
                             return true;
                         }
-                        applyRowDelta(newRow, oldRow);
+                        applyRowDelta(i, newRow, oldRow);
                         rList[i] = oldRow;
                         restoreEmpCache(i, oldCache);
                         return false;
@@ -4936,6 +5349,9 @@
                     for (let pass = 0; pass < 3; pass++) {
                         let improved = false;
                         for (let i = 0; i < nPool; i++) {
+                            const role = rolesArr[i];
+                            const rotOrder = getRotationOrderForRole(role);
+                            const rotLen = rotOrder.length;
                             const p = pList[i];
 
                             if (p.fixedInit && p.initOptions.length > 1) {
@@ -4945,11 +5361,11 @@
                                     const saved = { initOptIdx: p.initOptIdx, initMode: p.initMode, initShiftIdx: p.initShiftIdx, initRem: p.initRem, prevCarryLen: p.prevCarryLen, isRepeatInit: p.isRepeatInit };
                                     p.initOptIdx = oi;
                                     p.initMode = opt.initMode;
-                                    p.initShiftIdx = opt.initShiftIdx;
+                                    p.initShiftIdx = ((opt.initShiftIdx % rotLen) + rotLen) % rotLen;
                                     p.initRem = opt.initRem;
                                     p.prevCarryLen = opt.prevCarryLen || 0;
                                     p.isRepeatInit = Boolean(opt.isRepeat);
-                                    const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode);
+                                    const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode, role);
                                     if (tryCandidateRow(i, candRow)) {
                                         improved = true;
                                     } else {
@@ -4957,8 +5373,8 @@
                                     }
                                 }
                             } else if (!p.fixedInit) {
-                                for (let sIdx = 0; sIdx < 3; sIdx++) {
-                                    const sh = ROTATION_ORDER_ACBA[sIdx];
+                                for (let sIdx = 0; sIdx < rotLen; sIdx++) {
+                                    const sh = rotOrder[sIdx];
                                     const bnd = getShiftBlockBounds(sh, cycleMode);
                                     const candidates = [];
                                     for (let rem = 1; rem <= bnd.max; rem++) candidates.push([0, sIdx, rem]);
@@ -4968,7 +5384,7 @@
                                         if (cm === p.initMode && cs === p.initShiftIdx && cr === p.initRem) continue;
                                         const oldM = p.initMode, oldS = p.initShiftIdx, oldR = p.initRem;
                                         p.initMode = cm; p.initShiftIdx = cs; p.initRem = cr;
-                                        const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode);
+                                        const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode, role);
                                         if (tryCandidateRow(i, candRow)) {
                                             improved = true;
                                         } else {
@@ -4978,28 +5394,34 @@
                                 }
                             }
 
-                            // Polish block repeat toggles (removes unnecessary repeats or adopts a needed one)
+                            // Polish block step/repeat transitions (0=advance, 1=repeat, 2=safe-alt for non-Supervisors)
+                            const stepChoices = role === "supervisor" ? [0, 1] : [0, 1, 2];
                             for (let b = 0; b < 6; b++) {
                                 const oldRep = p.blockRepeats[b];
-                                p.blockRepeats[b] = oldRep ? 0 : 1;
-                                const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode);
-                                if (tryCandidateRow(i, candRow)) {
-                                    improved = true;
-                                } else {
-                                    p.blockRepeats[b] = oldRep;
+                                for (let scIdx = 0; scIdx < stepChoices.length; scIdx++) {
+                                    const candStep = stepChoices[scIdx];
+                                    if (candStep === oldRep) continue;
+                                    p.blockRepeats[b] = candStep;
+                                    const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode, role);
+                                    if (tryCandidateRow(i, candRow)) {
+                                        improved = true;
+                                        break;
+                                    } else {
+                                        p.blockRepeats[b] = oldRep;
+                                    }
                                 }
                             }
 
                             // Polish block lengths (strictly <= 5)
                             for (let b = 0; b < 6; b++) {
-                                const sh = getSlotShift(p, b);
+                                const sh = getSlotShift(p, b, role);
                                 const bnd = getShiftBlockBounds(sh, cycleMode);
                                 for (let a = 0; a < bnd.allowed.length; a++) {
                                     const candLen = bnd.allowed[a];
                                     if (candLen === p.blockLens[b]) continue;
                                     const oldLen = p.blockLens[b];
                                     p.blockLens[b] = candLen;
-                                    const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode);
+                                    const candRow = buildPureBlockRow(totalDays, p.initMode, p.initShiftIdx, p.initRem, p.blockLens, p.blockRepeats, lockedMaps[i], cycleMode, role);
                                     if (tryCandidateRow(i, candRow)) {
                                         improved = true;
                                     } else {
@@ -5065,19 +5487,33 @@
                     const prevRec = prevSource.record || { assignments: {} };
                     const prevSourceNote = prevSource.sourceLabel ? (" | Continued from " + formatMonthBadge(prevKey) + " " + prevSource.sourceLabel) : "";
 
-                    // Precompute fixed/manual staff counts per day (non-pool employees)
+                    // Precompute fixed/manual staff counts & role coverage per day (non-pool employees)
+                    const empById = new Map(state.employees.map(e => [String(e.id), e]));
                     const fixedCounts = Array.from({ length: totalDays }, () => ({ A: 0, B: 0, C: 0 }));
+                    const fixedRoleCounts = Array.from({ length: totalDays }, () => ({ supB: 0, srB: 0, srC: 0 }));
                     const fixedRowsByEmp = {};
                     let maxFixedA = 0, maxFixedB = 0, maxFixedC = 0;
+                    let totalSupCount = 0, totalSrCount = 0, poolSupCount = 0;
                     state.employees.forEach(emp => {
                         const idStr = String(emp.id);
-                        if (poolIds.has(idStr)) return;
+                        const role = normalizeEmployeeRole(emp.role, emp);
+                        if (role === "supervisor") totalSupCount++;
+                        else if (role === "senior") totalSrCount++;
+                        if (poolIds.has(idStr)) {
+                            if (role === "supervisor") poolSupCount++;
+                            return;
+                        }
                         const row = monthRec.assignments[idStr] || {};
                         const arr = new Array(totalDays).fill("");
                         for (let d = 0; d < totalDays; d++) {
                             const v = row[String(d + 1)] || "";
                             arr[d] = v;
                             if (v === "A" || v === "B" || v === "C") fixedCounts[d][v]++;
+                            if (role === "supervisor" && (v === "B" || (daysList[d] && daysList[d].isWeekend && v === "D"))) fixedRoleCounts[d].supB++;
+                            else if (role === "senior") {
+                                if (v === "B") fixedRoleCounts[d].srB++;
+                                else if (v === "C") fixedRoleCounts[d].srC++;
+                            }
                         }
                         fixedRowsByEmp[idStr] = arr;
                     });
@@ -5095,10 +5531,14 @@
                     const avgC = 4.8;
                     const totalWork = avgA + avgB + avgC;
                     const workRatio = totalWork / (totalWork + 6); // 3 blocks x 2 rest days = 6 rest days
-                    const expectedActive = poolIds.size * workRatio;
-                    const autoCapA = Math.min(HARD_MAX_STAFF_A, Math.max(minA + 1, Math.ceil(expectedActive * (avgA / totalWork) + maxFixedA) + 1));
-                    const autoCapB = Math.min(Math.max(DEFAULT_AUTO_MAX_BC, minB), Math.max(minB + 1, Math.ceil(expectedActive * (avgB / totalWork) + maxFixedB) + 1));
-                    const autoCapC = Math.min(Math.max(DEFAULT_AUTO_MAX_BC, minC), Math.max(minC + 1, Math.ceil(expectedActive * (avgC / totalWork) + maxFixedC) + 1));
+                    const poolNonSupCount = Math.max(0, poolIds.size - poolSupCount);
+                    const expectedSupActive = poolSupCount * workRatio;
+                    const expectedNonSupActive = poolNonSupCount * workRatio;
+                    const expSupB = poolSupCount > 0 ? Math.min(expectedSupActive, 1.0) : 0;
+                    const expSupA = Math.max(0, expectedSupActive - expSupB);
+                    const autoCapA = Math.min(HARD_MAX_STAFF_A, Math.max(minA + 1, Math.ceil(expSupA + expectedNonSupActive * (avgA / totalWork) + maxFixedA) + 1));
+                    const autoCapB = Math.min(Math.max(DEFAULT_AUTO_MAX_BC, minB), Math.max(minB + 1, Math.ceil(expSupB + expectedNonSupActive * (avgB / totalWork) + maxFixedB) + 1));
+                    const autoCapC = Math.min(Math.max(DEFAULT_AUTO_MAX_BC, minC), Math.max(minC + 1, Math.ceil(expectedNonSupActive * (avgC / totalWork) + maxFixedC) + 1));
 
                     const capA = rawMaxA !== "" ? Math.min(HARD_MAX_STAFF_A, Math.max(minA, clampNumber(rawMaxA, 0, HARD_MAX_STAFF_A, autoCapA))) : autoCapA;
                     const capB = rawMaxB !== "" ? Math.max(minB, clampNumber(rawMaxB, 0, 20, autoCapB)) : autoCapB;
@@ -5126,12 +5566,18 @@
 
                     const poolArr = Array.from(poolIds);
                     const nPool = poolArr.length;
+                    const empRoles = poolArr.map(idStr => {
+                        const empObj = empById.get(idStr);
+                        return normalizeEmployeeRole(empObj && empObj.role, empObj);
+                    });
+                    const enforceSupB = totalSupCount > 0;
+                    const enforceSrBC = totalSrCount > 0;
 
                     // Precompute locked day maps, previous month history, and last 5 days of prev month
                     const lockedMaps = [];
                     const histories = [];
                     const prevTailRows = [];
-                    poolArr.forEach(empIdStr => {
+                    poolArr.forEach((empIdStr, idx) => {
                         const existingRow = monthRec.assignments[empIdStr] || {};
                         const lMap = new Array(totalDays).fill("");
                         for (let d = 0; d < totalDays; d++) {
@@ -5141,7 +5587,7 @@
                             }
                         }
                         lockedMaps.push(lMap);
-                        histories.push(inspectPreviousMonthState(empIdStr, prevRec, prevDaysCount, cycleMode));
+                        histories.push(inspectPreviousMonthState(empIdStr, prevRec, prevDaysCount, cycleMode, empRoles[idx]));
                         const prevAssign = (prevRec.assignments && prevRec.assignments[empIdStr]) || {};
                         const tail = [];
                         for (let back = 5; back >= 1; back--) {
@@ -5167,6 +5613,10 @@
                         totalDays,
                         nPool,
                         fixedCounts,
+                        fixedRoleCounts,
+                        empRoles,
+                        enforceSupB,
+                        enforceSrBC,
                         lockedMaps,
                         histories,
                         prevTailRows,
@@ -5191,9 +5641,10 @@
                     });
 
                     const blockSummary = cycleMode === "shortA" ? "Max 5d (A:3-4, B/C:4-5)" : "Max 5d (A:3-5, B/C:4-5)";
+                    const roleNote = (enforceSupB || enforceSrBC) ? `, Roles SUP:${totalSupCount}/SR:${totalSrCount}` : "";
                     closeModal("autoGenModal");
                     renderPreservingScroll();
-                    persistDraftMonthPatch(state.currentMonthKey, "Auto-generated " + formatMonthBadge(state.currentMonthKey) + ` (Balanced Optimizer, ${blockSummary}, Limits A:${minA}-${capA}, B:${minB}-${capB}, C:${minC}-${capC})` + prevSourceNote, { autoGenSettings: state.autoGenSettings });
+                    persistDraftMonthPatch(state.currentMonthKey, "Auto-generated " + formatMonthBadge(state.currentMonthKey) + ` (Balanced Optimizer, ${blockSummary}, Limits A:${minA}-${capA}, B:${minB}-${capB}, C:${minC}-${capC}${roleNote})` + prevSourceNote, { autoGenSettings: state.autoGenSettings });
                     showToast(
                         (bestHard === 0
                             ? "Auto-generated balanced roster (0 rule violations, max 5 consecutive days)!"
@@ -5542,11 +5993,13 @@
                 }
                 else if (action === "open-edit-header" && canEditCurrentView()) { const monthRec = ensureMonthRecord(state.currentMonthKey); document.getElementById("rosterTitleInput").value = state.departmentTitle; document.getElementById("rosterVersionInput").value = monthRec.version; openModal("editHeaderModal"); }
                 else if (action === "increment-version-input" && canEditCurrentView()) { const inp = document.getElementById("rosterVersionInput"); const match = inp.value.trim().match(/^([A-Za-z]*)(\d+)$/); inp.value = match ? ((match[1] || "V") + (Number(match[2]) + 1)) : "V2"; }
-                else if (action === "add-employee" && canEditCurrentView()) { pushUndoSnapshot(); const maxId = state.employees.reduce((max, emp) => Math.max(max, Number(emp.id) || 0), 0); state.employees.push({ id: maxId + 1, name: "Employee " + (state.employees.length + 1), username: "" }); renderPreservingScroll(); persistDraft("Added new employee row"); }
+                else if (action === "add-employee" && canEditCurrentView()) { pushUndoSnapshot(); const maxId = state.employees.reduce((max, emp) => Math.max(max, Number(emp.id) || 0), 0); state.employees.push({ id: maxId + 1, name: "Employee " + (state.employees.length + 1), username: "", role: "dispatcher" }); renderPreservingScroll(); persistDraft("Added new employee row"); }
                 else if (action === "open-edit-emp" && canEditCurrentView()) {
                     const emp = state.employees.find(item => item.id === Number(actionEl.dataset.emp));
                     if (!emp) return;
                     document.getElementById("editEmpId").value = emp.id; document.getElementById("editEmpNameInput").value = emp.name; document.getElementById("editEmpUsernameInput").value = emp.username || "";
+                    const roleSel = document.getElementById("editEmpRoleSelect");
+                    if (roleSel) roleSel.value = normalizeEmployeeRole(emp.role, emp);
                     document.getElementById("deleteEmpModalBtn").classList.toggle("hidden", state.employees.length <= 1);
                     openModal("editEmpModal");
                 } else if (action === "move-emp-up" && canEditCurrentView()) {
@@ -5869,8 +6322,38 @@
                 const emp = state.employees.find(item => item.id === Number(document.getElementById("editEmpId").value));
                 const newName = document.getElementById("editEmpNameInput").value.trim();
                 const newUsername = document.getElementById("editEmpUsernameInput").value.trim().toLowerCase().replace(/@occ\.local$/, "");
-                if (emp && newName) { pushUndoSnapshot(); emp.name = newName; emp.username = newUsername; closeModal("editEmpModal"); renderPreservingScroll(); persistDraft("Updated employee: " + newName); }
+                const roleSel = document.getElementById("editEmpRoleSelect");
+                const newRole = normalizeEmployeeRole(roleSel ? roleSel.value : emp && emp.role, { username: newUsername });
+                if (emp && newName) {
+                    pushUndoSnapshot();
+                    emp.name = newName;
+                    emp.username = newUsername;
+                    emp.role = newRole;
+                    closeModal("editEmpModal");
+                    renderPreservingScroll();
+                    persistDraft("Updated employee: " + newName + " (" + EMPLOYEE_ROLE_META[newRole].label + ")");
+                }
             });
+
+            const autoGenStaffListEl = document.getElementById("autoGenStaffListContainer");
+            if (autoGenStaffListEl) {
+                autoGenStaffListEl.addEventListener("change", function (e) {
+                    const sel = e.target.closest(".autogen-emp-role-select");
+                    if (!sel || !canEditCurrentView()) return;
+                    const empId = Number(sel.dataset.empId);
+                    const emp = state.employees.find(item => item.id === empId);
+                    if (!emp) return;
+                    const newRole = normalizeEmployeeRole(sel.value, emp);
+                    emp.role = newRole;
+                    const meta = EMPLOYEE_ROLE_META[newRole];
+                    sel.className = "autogen-emp-role-select text-[10px] font-extrabold px-1.5 py-0.5 rounded border cursor-pointer shrink-0 " + meta.badgeCls;
+                    updateAutoGenRoleCountsBadge();
+                    renderPreservingScroll();
+                    persistDraftFieldPatch({
+                        employees: state.employees.map(item => ({ id: item.id, name: item.name, username: item.username || "", role: normalizeEmployeeRole(item.role, item) }))
+                    }, "Updated role for " + emp.name + " to " + meta.label);
+                });
+            }
 
             document.getElementById("codeEditorForm").addEventListener("submit", function (e) {
                 e.preventDefault();
