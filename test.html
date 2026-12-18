@@ -224,7 +224,7 @@
             -webkit-text-fill-color: #000000 !important;
         }
 
-        /* إخفاء الأزرار الزائدة وأيقونات القلم أثناء الطباعة و الـ PDF */
+        /* إخفاء الأزرار الزائدة وأيقونات القلم وشارات الأدوار أثناء الطباعة و الـ PDF */
         @media print {
             .no-print,
             #loginGateOverlay,
@@ -233,6 +233,9 @@
             #unifiedRosterWrapper [data-action="open-add-counter-modal"] {
                 display: none !important;
             }
+        }
+        #unifiedRosterWrapper.pdf-exporting .no-print {
+            display: none !important;
         }
 
         /* توسيط مثالي لجميع الخلايا والنصوص والحروف والأرقام في الـ PDF بدون أي قص */
@@ -917,7 +920,7 @@
                     <span>Max Work: <strong>≤ 5 Consecutive Days</strong> · Staff/Shift: <strong>A ≤ 5</strong> · <strong>B/C ≤ 6</strong></span>
                 </div>
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] text-indigo-800 pt-0.5 border-t border-indigo-200/70">
-                    <span>🛡️ <strong>Supervisors:</strong> A &amp; B only (No C, ≥1 on B daily)</span>
+                    <span>🛡️ <strong>Supervisors:</strong> A &amp; B only (No C, ≥1 on B Sun–Thu; Fri–Sat covered by D)</span>
                     <span>⭐ <strong>Senior Dispatchers:</strong> A/B/C (≥1 on B &amp; ≥1 on C daily)</span>
                 </div>
             </div>
@@ -2203,10 +2206,10 @@
                                     alerts.push({ type: "role-sup-c", ck1: ck, ck2: null, text: `${emp.name} (Supervisor) — ${reason}`, overridden: fl.overridden });
                                 }
                             });
-                            if (dayHasAnyShift && supBCount === 0) {
+                            if (!dObj.isWeekend && dayHasAnyShift && supBCount === 0) {
                                 const ck = "role_sup_B_" + d;
                                 const ov = Boolean(monthRec.overrides && monthRec.overrides[ck]);
-                                alerts.push({ type: "role-sup", ck1: ck, ck2: null, text: `Day ${d}: No Supervisor covering Shift B (min 1 required)`, overridden: ov });
+                                alerts.push({ type: "role-sup", ck1: ck, ck2: null, text: `Day ${d}: No Supervisor covering Shift B (min 1 required Sun–Thu)`, overridden: ov });
                             }
                         }
 
@@ -2799,7 +2802,7 @@
                     const dragAttrs = (editable && state.arrangeStaffMode) ? `draggable="true"` : "";
                     const dragHandle = (editable && state.arrangeStaffMode) ? `<span class="text-sky-600 font-black cursor-grab mr-1 shrink-0 no-print">☰</span>` : "";
                     const roleMeta = getEmployeeRoleMeta(emp);
-                    const roleBadgeHtml = roleMeta.role !== "dispatcher"
+                    const roleBadgeHtml = (editable && roleMeta.role !== "dispatcher")
                         ? `<span class="px-1 py-0.2 rounded text-[8.5px] font-black border shrink-0 leading-tight no-print ${roleMeta.badgeCls}" title="${escapeHtml(roleMeta.label)}">${roleMeta.short}</span>`
                         : "";
 
@@ -2810,7 +2813,7 @@
                             <div class="flex items-center justify-between gap-1 w-full">
                                 ${dragHandle}
                                 <span class="emp-name-text">${escapeHtml(emp.name)}</span>
-                                <span class="flex items-center gap-1 shrink-0">${roleBadgeHtml}${editable ? `<span class="text-[10px] text-slate-400 font-bold shrink-0 no-print">✎</span>` : ""}</span>
+                                ${editable ? `<span class="flex items-center gap-1 shrink-0 no-print">${roleBadgeHtml}<span class="text-[10px] text-slate-400 font-bold shrink-0 no-print">✎</span></span>` : ""}
                             </div>
                         </td>
                     `;
@@ -3236,7 +3239,7 @@
                             <span class="text-[10.5px] font-extrabold text-indigo-800">SUP: ${supCnt} · SR: ${srCnt} · DSP: ${dspCnt}</span>
                         </div>
                         <ul class="space-y-0.5 text-[11px] font-semibold text-indigo-900 list-disc list-inside">
-                            <li><strong>Supervisors (${supCnt}):</strong> Shift <strong>A &amp; B only</strong> (no C), minimum <strong>1 on B</strong> daily.</li>
+                            <li><strong>Supervisors (${supCnt}):</strong> Shift <strong>A &amp; B only</strong> (no C), min <strong>1 on B</strong> (Sun–Thu); Fri–Sat covered by <strong>D</strong>.</li>
                             <li><strong>Senior Dispatchers (${srCnt}):</strong> Rotate A/B/C, minimum <strong>1 on B</strong> &amp; <strong>1 on C</strong> daily.</li>
                             <li><strong>Dispatchers (${dspCnt}):</strong> Distributed across A/B/C shifts.</li>
                         </ul>
@@ -5522,7 +5525,7 @@
                             const v = row[String(d + 1)] || "";
                             arr[d] = v;
                             if (v === "A" || v === "B" || v === "C") fixedCounts[d][v]++;
-                            if (role === "supervisor" && v === "B") fixedRoleCounts[d].supB++;
+                            if (role === "supervisor" && (v === "B" || (daysList[d] && daysList[d].isWeekend && v === "D"))) fixedRoleCounts[d].supB++;
                             else if (role === "senior") {
                                 if (v === "B") fixedRoleCounts[d].srB++;
                                 else if (v === "C") fixedRoleCounts[d].srC++;
