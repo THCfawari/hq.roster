@@ -2190,23 +2190,14 @@
                             }
                         }
 
-                        if (supEmps.length > 0) {
+                        if (supEmps.length > 0 && !dObj.isWeekend && dayHasAnyShift) {
                             let supBCount = 0;
                             supEmps.forEach(emp => {
                                 const row = (monthRec.assignments && monthRec.assignments[String(emp.id)]) || {};
                                 const code = String(row[dKey] || "").trim().toUpperCase();
                                 if (code === "B") supBCount++;
-                                if (code === "C") {
-                                    const ck = emp.id + "_" + d;
-                                    const fl = ensureFlag(ck);
-                                    fl.roleViolation = true;
-                                    fl.overridden = Boolean(monthRec.overrides && monthRec.overrides[ck]);
-                                    const reason = `Day ${d}: Supervisor assigned Shift C (A & B only)`;
-                                    fl.reasons.push(reason);
-                                    alerts.push({ type: "role-sup-c", ck1: ck, ck2: null, text: `${emp.name} (Supervisor) — ${reason}`, overridden: fl.overridden });
-                                }
                             });
-                            if (!dObj.isWeekend && dayHasAnyShift && supBCount === 0) {
+                            if (supBCount === 0) {
                                 const ck = "role_sup_B_" + d;
                                 const ov = Boolean(monthRec.overrides && monthRec.overrides[ck]);
                                 alerts.push({ type: "role-sup", ck1: ck, ck2: null, text: `Day ${d}: No Supervisor covering Shift B (min 1 required Sun–Thu)`, overridden: ov });
@@ -3239,7 +3230,7 @@
                             <span class="text-[10.5px] font-extrabold text-indigo-800">SUP: ${supCnt} · SR: ${srCnt} · DSP: ${dspCnt}</span>
                         </div>
                         <ul class="space-y-0.5 text-[11px] font-semibold text-indigo-900 list-disc list-inside">
-                            <li><strong>Supervisors (${supCnt}):</strong> Shift <strong>A &amp; B only</strong> (no C), min <strong>1 on B</strong> (Sun–Thu); Fri–Sat covered by <strong>D</strong>.</li>
+                            <li><strong>Supervisors (${supCnt}):</strong> Auto-Gen assigns <strong>A &amp; B only</strong> (never C); alerts check min <strong>1 on B</strong> (Sun–Thu; Fri–Sat covered by <strong>D</strong>).</li>
                             <li><strong>Senior Dispatchers (${srCnt}):</strong> Rotate A/B/C, minimum <strong>1 on B</strong> &amp; <strong>1 on C</strong> daily.</li>
                             <li><strong>Dispatchers (${dspCnt}):</strong> Distributed across A/B/C shifts.</li>
                         </ul>
@@ -3266,7 +3257,6 @@
                 const badgeMap = {
                     fatigue: { label: "C→A", cls: "bg-amber-100 text-amber-900 border-amber-300" },
                     conflict: { label: "CONFLICT", cls: "bg-purple-100 text-purple-900 border-purple-300" },
-                    "role-sup-c": { label: "SUP ≠ C", cls: "bg-rose-100 text-rose-800 border-rose-300" },
                     "role-sup": { label: "SUP B", cls: "bg-amber-100 text-amber-900 border-amber-300" },
                     "role-sr": { label: "SENIOR", cls: "bg-indigo-100 text-indigo-800 border-indigo-300" }
                 };
